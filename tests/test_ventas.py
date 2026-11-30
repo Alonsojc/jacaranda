@@ -1683,7 +1683,7 @@ def test_frontend_pagos_sprint6_surface():
     assert 'id="mc-sp-clip-tipo"' in html
     assert "pagos.push({metodo_pago:clipTipo, terminal:'clip'" in html
     assert "pagos.push({metodo_pago:bbvaTipoSplit, terminal:'bbva'" in html
-    assert "var labelMetodo = m.label || k" in html
+    assert "renderDesgloseVentas(r.por_metodo_pago)" in html
     assert "d.label||d.metodo" in html
     assert "confirm(" not in html
     assert "alert(" not in html

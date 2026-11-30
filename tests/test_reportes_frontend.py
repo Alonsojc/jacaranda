@@ -158,10 +158,12 @@ async function run() {
   const reporte = response(inicio,fin,120);
   reporte.filtros = {canal:'cdmx',canal_nombre:'México (CDMX)',cliente_id:7,cliente_nombre:'  =7+2'};
   reporte.por_canal = {cdmx:{label:'México (CDMX)',total:120,cantidad:2}};
+  reporte.por_metodo_pago = {bbva:{label:'Tarjeta BBVA',total:120,cantidad:2}};
   requests[1].resolve(reporte); await actual;
   requests[0].resolve(response(inicio,fin,800)); await anterior;
   assert.equal(fields['rep-total'].textContent,'$120.00');
   assert.ok(fields['rep-por-canal'].innerHTML.includes('México (CDMX)'));
+  assert.ok(fields['rep-metodo'].innerHTML.includes('Tarjeta BBVA (2)'));
   assert.ok(fields['rep-ventas-estado'].textContent.includes('=7+2'));
   const csv = exportarVentasCSV();
   assert.equal(requests[2].path,requests[1].path);

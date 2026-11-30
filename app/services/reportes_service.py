@@ -4,7 +4,7 @@ Genera reportes de IVA, ISR, ventas y estado financiero.
 """
 
 from decimal import Decimal
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 import calendar
 from sqlalchemy.orm import Session, joinedload, load_only
 from sqlalchemy import func, and_, case
