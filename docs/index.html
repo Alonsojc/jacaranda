@@ -759,12 +759,17 @@ table.tbl th,table.tbl td{font-size:.8rem}
 .report-period{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.8rem}
 .report-period .limpiar,.report-period .cobrar{width:auto;margin:0;padding:.4rem .65rem;font-size:.8rem;min-height:36px}
 .report-period input{min-width:0;max-width:100%;padding:.35rem .5rem;border:1px solid var(--brd);border-radius:8px;font-size:.82rem;font-family:inherit}
+.report-filter{position:relative;display:flex;align-items:center;gap:.45rem;color:var(--mut);font-size:.83rem;min-width:0}
+.report-filter:first-child{width:min(18rem,100%)}
+.report-filter:nth-child(2){width:min(14rem,100%)}
+.report-filter select{appearance:none;width:100%;min-width:0;height:36px;padding:.35rem 1.55rem .35rem .5rem;border:1px solid var(--brd);border-radius:8px;background:#fff;color:var(--txt);font:inherit}
+.report-filter::after{content:"";position:absolute;right:.7rem;top:50%;width:.38rem;height:.38rem;border:solid var(--mut);border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
 .report-status{min-height:1.2rem;margin:0 0 .6rem;color:var(--mut);font-size:.8rem}
 .report-status[hidden]{display:none}
 .report-detail{max-height:420px;overflow:auto}
 #rep .section-tabs{overflow-x:auto;flex-wrap:nowrap;min-width:0}
 #rep .section-tabs .tab{white-space:nowrap;flex-shrink:0}
-@media(max-width:768px){.report-period .limpiar,.report-period .cobrar{min-height:44px}.report-period input{min-height:44px}}
+@media(max-width:768px),(pointer:coarse){.report-period .limpiar,.report-period .cobrar,.report-period input,.report-filter select{min-height:44px}}
 .eg-import-modal{max-width:1140px;width:100%;border-radius:8px;text-align:left}
 #eg-importar-btn[hidden]{display:none}
 .eg-import-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.7rem}
@@ -801,10 +806,10 @@ table.tbl th,table.tbl td{font-size:.8rem}
 @media(max-width:600px){.eg-import-table{display:block;min-width:0;width:100%}.eg-import-table thead{display:none}.eg-import-table tbody{display:block}.eg-import-table tr{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:.1rem .25rem;border-bottom:1px solid var(--brd);padding:.6rem 0}.eg-import-table td{border:0;padding:.15rem .2rem;text-align:left}.eg-import-table td:nth-child(1){grid-column:1;grid-row:1 / 6}.eg-import-table td:nth-child(2){grid-column:2;grid-row:1;font-size:.72rem;color:var(--mut)}.eg-import-table td:nth-child(2)::before{content:'Fila '}.eg-import-table td:nth-child(3){grid-column:3;grid-row:1;font-size:.72rem;text-align:right}.eg-import-table td:nth-child(4){grid-column:2 / 4;grid-row:2;min-width:0;max-width:none}.eg-import-table td:nth-child(5){grid-column:3;grid-row:3;text-align:right;font-weight:700}.eg-import-table td:nth-child(6){grid-column:2;grid-row:3}.eg-import-table td:nth-child(7){grid-column:2 / 4;grid-row:4;font-size:.75rem;color:var(--mut)}.eg-import-table td:nth-child(7)::before{content:'Categoria: '}.eg-import-table td:nth-child(8){grid-column:2 / 4;grid-row:5}.eg-import-nota{max-width:none}}
 @media(max-width:600px){.eg-import-foto tr{grid-template-columns:26px minmax(0,1fr)}.eg-import-foto td:nth-child(n+2){grid-column:2;min-width:0;text-align:left;white-space:normal}.eg-import-foto td:nth-child(1){grid-row:1 / 8}.eg-import-foto td:nth-child(2){grid-row:1}.eg-import-foto td:nth-child(3){grid-row:2}.eg-import-foto td:nth-child(4){grid-row:3}.eg-import-foto td:nth-child(5){grid-row:4}.eg-import-foto td:nth-child(6){grid-row:5}.eg-import-foto td:nth-child(7){grid-row:6}.eg-import-foto td:nth-child(8){grid-row:7}.eg-import-foto td:nth-child(3)::before{content:'Fecha'}.eg-import-foto td:nth-child(4)::before{content:'Proveedor'}.eg-import-foto td:nth-child(5)::before{content:'Monto MXN'}.eg-import-foto td:nth-child(6)::before{content:'Forma de pago'}.eg-import-foto td:nth-child(n+3):nth-child(-n+6)::before{display:block;font-size:.72rem;font-weight:400;color:var(--mut);margin-bottom:.2rem}}
 </style>
-<script defer src="js/jacaranda-core.js?v=jacaranda-v138"></script>
-<script defer src="js/egresos-import.js?v=jacaranda-v138"></script>
-<link rel="stylesheet" href="css/asistencia.css?v=jacaranda-v138">
-<script defer src="js/asistencia.js?v=jacaranda-v138"></script>
+<script defer src="js/jacaranda-core.js?v=jacaranda-v139"></script>
+<script defer src="js/egresos-import.js?v=jacaranda-v139"></script>
+<link rel="stylesheet" href="css/asistencia.css?v=jacaranda-v139">
+<script defer src="js/asistencia.js?v=jacaranda-v139"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 </head>
@@ -1868,15 +1873,33 @@ table.tbl th,table.tbl td{font-size:.8rem}
 </div>
 <div id="rep-ventas">
 <div class="report-period">
-<span style="font-size:.83rem;color:var(--mut)">Periodo:</span>
-<input type="date" id="rep-fi" aria-label="Inicio del reporte de ventas" onchange="invalidarReporteVentas()" style="padding:.35rem .5rem;border:1px solid var(--brd);border-radius:8px;font-size:.82rem;font-family:inherit">
+<span style="font-size:.83rem;color:var(--mut)">Periodo</span>
+<input type="date" id="rep-fi" aria-label="Inicio del reporte de ventas" onchange="invalidarReporteVentas()">
 <span style="font-size:.83rem;color:var(--mut)">a</span>
-<input type="date" id="rep-ff" aria-label="Fin del reporte de ventas" onchange="invalidarReporteVentas()" style="padding:.35rem .5rem;border:1px solid var(--brd);border-radius:8px;font-size:.82rem;font-family:inherit">
-<button onclick="cargarReporteVentas()" class="cobrar" style="width:auto;padding:.35rem .8rem;font-size:.82rem;margin:0">Consultar</button>
+<input type="date" id="rep-ff" aria-label="Fin del reporte de ventas" onchange="invalidarReporteVentas()">
 <button onclick="repSetRango(7)" class="limpiar" style="padding:.35rem .6rem;font-size:.78rem;margin:0">7 d&iacute;as</button>
 <button onclick="repSetRango(30)" class="limpiar" style="padding:.35rem .6rem;font-size:.78rem;margin:0">30 d&iacute;as</button>
 <button onclick="repMesActual()" class="limpiar">Mes actual</button>
 <button onclick="repMesAnterior('ventas')" class="limpiar">Mes anterior</button>
+</div>
+<div class="report-period report-filters">
+<div class="report-filter">
+<label for="rep-cliente">Cliente</label>
+<select id="rep-cliente" onchange="invalidarReporteVentas()">
+<option value="">Todos los clientes</option>
+<option value="0">Sin cliente registrado</option>
+</select>
+</div>
+<div class="report-filter">
+<label for="rep-canal">Canal</label>
+<select id="rep-canal" onchange="invalidarReporteVentas()">
+<option value="">Todos los canales</option>
+<option value="mostrador">Mostrador</option>
+<option value="uber_eats">Uber Eats</option>
+<option value="cdmx">M&eacute;xico (CDMX)</option>
+</select>
+</div>
+<button onclick="cargarReporteVentas()" class="cobrar">Consultar</button>
 <button onclick="descargarReporteVentasPDF()" class="limpiar" style="padding:.35rem .6rem;font-size:.78rem;margin:0;color:#b91c1c">&#128196; PDF</button>
 </div>
 <p id="rep-ventas-estado" role="status" class="report-status"></p>
@@ -1892,7 +1915,8 @@ table.tbl th,table.tbl td{font-size:.8rem}
 <p id="rep-chart-estado" class="report-status" hidden></p>
 <div id="rep-chart" style="display:none"></div>
 </div>
-<div class="row r2">
+<div class="row r3">
+<div class="card"><h3>Por canal</h3><div id="rep-por-canal"></div></div>
 <div class="card"><h3>Por m&eacute;todo de pago</h3><div id="rep-metodo"></div></div>
 <div class="card"><h3>Por d&iacute;a</h3><div id="rep-dia" style="max-height:200px;overflow-y:auto"></div></div>
 </div>
@@ -3501,7 +3525,7 @@ function actionBtn(label, icon, onclick, tone) {
 }
 var API_URL = 'https://web-production-b51486.up.railway.app';
 var APP_URL = 'https://alonsojc.github.io/jacaranda/';
-var APP_BUILD = 'jacaranda-v138';
+var APP_BUILD = 'jacaranda-v139';
 var APP_TIMEZONE = 'America/Mexico_City';
 var APP_DEFAULT_PAGE = 'pos';
 var MODULOS_DESACTIVADOS = {
@@ -3654,6 +3678,7 @@ var _pedidoDatosCargados = false;
 function invalidarTareasSesion() {
   _versionSesion++;
   if (typeof resetAsistencia === 'function') resetAsistencia();
+  if (typeof reiniciarReporteVentas === 'function') reiniciarReporteVentas();
   if (typeof cerrarImportacionEgresos === 'function') cerrarImportacionEgresos(true);
   cerrarCamaraEgreso();
   _egresoCapturaPendiente = null;
@@ -15392,11 +15417,55 @@ function invalidarReporteVentas(mensaje) {
   document.getElementById('rep-ventas-kpis').className = 'row r3';
   document.getElementById('rep-metodo').textContent = '';
   document.getElementById('rep-dia').textContent = '';
-  document.getElementById('rep-ventas-estado').textContent = mensaje || 'Periodo pendiente de consulta';
+  document.getElementById('rep-por-canal').textContent = '';
+  document.getElementById('rep-ventas-estado').textContent = mensaje || 'Pulsa Consultar para aplicar el periodo y los filtros.';
   ++_chartVentasVersion;
   if (_chartVentas) { _chartVentas.destroy(); _chartVentas = null; }
   document.getElementById('rep-chart-canvas').parentElement.hidden = true;
   document.getElementById('rep-chart-estado').hidden = true;
+}
+
+function consultaReporteVentas() {
+  var fi = document.getElementById('rep-fi').value;
+  var ff = document.getElementById('rep-ff').value;
+  var canal = document.getElementById('rep-canal').value;
+  var cliente = document.getElementById('rep-cliente').value;
+  var params = new URLSearchParams({fecha_inicio: fi, fecha_fin: ff});
+  if (canal) params.set('canal', canal);
+  if (cliente) params.set('cliente_id', cliente);
+  return {fi: fi, ff: ff, canal: canal, cliente: cliente, query: params.toString()};
+}
+
+function verificarReporteVentas(r, consulta) {
+  var filtros = r.filtros || {};
+  var cliente = filtros.cliente_id == null ? '' : String(filtros.cliente_id);
+  if (!r.periodo || r.periodo.inicio !== consulta.fi || r.periodo.fin !== consulta.ff ||
+      (filtros.canal || '') !== consulta.canal || cliente !== consulta.cliente || !r.resumen || !r.por_dia) {
+    throw new Error('El reporte no coincide con la consulta');
+  }
+}
+
+function actualizarClientesReporteVentas(clientes) {
+  var select = document.getElementById('rep-cliente');
+  var elegido = select.value;
+  var anterior = select.selectedOptions[0];
+  select.querySelectorAll('option[data-report-cliente]').forEach(function(opcion) { opcion.remove(); });
+  clientes.forEach(function(c) {
+    var opcion = new Option(c.nombre + ' · #' + c.id, String(c.id));
+    opcion.dataset.reportCliente = '';
+    select.add(opcion);
+  });
+  if (elegido && elegido !== '0' && anterior && !clientes.some(function(c) { return String(c.id) === elegido; })) {
+    select.add(anterior);
+  }
+  select.value = elegido;
+}
+
+function reiniciarReporteVentas() {
+  document.getElementById('rep-cliente').value = '';
+  document.getElementById('rep-canal').value = '';
+  actualizarClientesReporteVentas([]);
+  invalidarReporteVentas();
 }
 
 function diasReporteVentas(r) {
@@ -15412,17 +15481,18 @@ function diasReporteVentas(r) {
 }
 
 function cargarReporteVentas() {
-  var fi = document.getElementById('rep-fi').value;
-  var ff = document.getElementById('rep-ff').value;
+  var consulta = consultaReporteVentas();
+  var fi = consulta.fi, ff = consulta.ff;
   invalidarReporteVentas('Consultando...');
   if (!validarFechas(fi, ff)) { invalidarReporteVentas(); return Promise.resolve(); }
   var seq = _reporteVentasSeq;
   function vigente() {
-    return seq === _reporteVentasSeq && fi === document.getElementById('rep-fi').value && ff === document.getElementById('rep-ff').value;
+    return seq === _reporteVentasSeq && consulta.query === consultaReporteVentas().query;
   }
-  return api('GET', '/reportes/ventas?fecha_inicio=' + fi + '&fecha_fin=' + ff).then(function(r) {
+  return api('GET', '/reportes/ventas?' + consulta.query).then(function(r) {
     if (!vigente()) return;
-    if (!r.periodo || r.periodo.inicio !== fi || r.periodo.fin !== ff || !r.resumen || !r.por_dia) throw new Error('Periodo de reporte incorrecto');
+    verificarReporteVentas(r, consulta);
+    if (Array.isArray(r.clientes)) actualizarClientesReporteVentas(r.clientes);
     var res = r.resumen;
     document.getElementById('rep-total').textContent = '$' + fmt(res.total);
     document.getElementById('rep-tickets').textContent = res.numero_ventas;
@@ -15436,13 +15506,10 @@ function cargarReporteVentas() {
         ? 'Hasta ' + p.fecha_fin + ' \u00b7 ' + p.dias_transcurridos + ' d\u00edas completos'
         : 'Sin d\u00edas completos en este mes';
     }
-    var hm = '';
-    Object.keys(r.por_metodo_pago).forEach(function(k) {
-      var m = r.por_metodo_pago[k];
-      var labelMetodo = m.label || k;
-      hm += '<div class="srow"><span>' + escHtml(labelMetodo) + ' (' + m.cantidad + ')</span><span class="green">$' + fmt(m.total) + '</span></div>';
-    });
-    document.getElementById('rep-metodo').innerHTML = hm || '<p class="report-status">Sin ventas en este periodo</p>';
+    var vacio = '<p class="report-status">' + (consulta.canal || consulta.cliente
+      ? 'Sin ventas con estos filtros' : 'Sin ventas en este periodo') + '</p>';
+    document.getElementById('rep-por-canal').innerHTML = renderDesgloseVentas(r.por_canal) || vacio;
+    document.getElementById('rep-metodo').innerHTML = renderDesgloseVentas(r.por_metodo_pago) || vacio;
     var hd = '', maxDia = 0;
     Object.keys(r.por_dia).forEach(function(d) { maxDia = Math.max(maxDia, Number(r.por_dia[d].total)); });
     Object.keys(r.por_dia).sort().forEach(function(d) {
@@ -15450,14 +15517,25 @@ function cargarReporteVentas() {
       var dia = new Date(d + 'T12:00:00').toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'});
       hd += '<div class="bar-row"><span class="bar-label">' + dia + '</span><div class="bar-fill" style="width:' + pct + '%"></div><span class="bar-val">$' + fmt(dd.total) + '</span></div>';
     });
-    document.getElementById('rep-dia').innerHTML = hd || '<p class="report-status">Sin ventas en este periodo</p>';
-    document.getElementById('rep-ventas-estado').textContent = fi + ' a ' + ff;
+    document.getElementById('rep-dia').innerHTML = hd || vacio;
+    var filtros = r.filtros || {};
+    document.getElementById('rep-ventas-estado').textContent = [
+      fi + ' a ' + ff, filtros.cliente_nombre, filtros.canal_nombre,
+    ].filter(Boolean).join(' · ');
     renderChartVentas(diasReporteVentas(r));
   }).catch(function(e) {
     if (!vigente()) return;
     invalidarReporteVentas('No se pudo cargar este periodo. Intenta Consultar nuevamente.');
     toast(e.status === 403 ? e.message : 'Error al cargar reporte', true);
   });
+}
+
+function renderDesgloseVentas(grupo) {
+  return Object.entries(grupo || {}).map(function(entry) {
+    var dato = entry[1];
+    return '<div class="srow"><span>' + escHtml(dato.label || entry[0]) + ' (' + dato.cantidad +
+      ')</span><span class="green">$' + fmt(dato.total) + '</span></div>';
+  }).join('');
 }
 
 function invalidarReporteEgresos(mensaje) {
@@ -15520,7 +15598,7 @@ function cargarReporteEgresos() {
 
 function celdaCSVReporte(valor) {
   var texto = String(valor == null ? '' : valor);
-  if (/^[=+@-]/.test(texto) && !/^-?\d+(\.\d+)?$/.test(texto)) texto = "'" + texto;
+  if (/^\s*[=+@-]/.test(texto) && !/^-?\d+(\.\d+)?$/.test(texto)) texto = "'" + texto;
   return '"' + texto.replace(/"/g, '""') + '"';
 }
 
@@ -16294,10 +16372,10 @@ function _descargarCSV(filename, csvContent) {
 }
 
 function exportarVentasCSV() {
-  var fi = document.getElementById('rep-fi').value;
-  var ff = document.getElementById('rep-ff').value;
-  if (!fi || !ff) { toast('Selecciona fechas primero', true); return; }
-  api('GET', '/reportes/ventas?fecha_inicio=' + fi + '&fecha_fin=' + ff).then(function(r) {
+  var consulta = consultaReporteVentas();
+  if (!validarFechas(consulta.fi, consulta.ff)) return;
+  return api('GET', '/reportes/ventas?' + consulta.query).then(function(r) {
+    verificarReporteVentas(r, consulta);
     var csv = 'D\u00eda,Ventas,Total\n';
     for (var d in r.por_dia) {
       csv += d + ',' + r.por_dia[d].cantidad + ',' + r.por_dia[d].total.toFixed(2) + '\n';
@@ -16306,8 +16384,25 @@ function exportarVentasCSV() {
     csv += 'Total ventas,' + r.resumen.total.toFixed(2) + '\n';
     csv += 'N\u00famero de tickets,' + r.resumen.numero_ventas + '\n';
     csv += 'Ticket promedio,' + r.resumen.ticket_promedio.toFixed(2) + '\n';
-    _descargarCSV('ventas_' + fi + '_' + ff + '.csv', csv);
+    var filtros = r.filtros || {};
+    if (filtros.cliente_nombre) csv += 'Cliente,' + celdaCSVReporte(filtros.cliente_nombre) + '\n';
+    if (filtros.canal_nombre) csv += 'Canal,' + celdaCSVReporte(filtros.canal_nombre) + '\n';
+    var canales = Object.values(r.por_canal || {});
+    if (canales.length) {
+      csv += '\nCanal,Tickets,Total\n';
+      canales.forEach(function(canal) {
+        csv += celdaCSVReporte(canal.label) + ',' + canal.cantidad + ',' + canal.total.toFixed(2) + '\n';
+      });
+    }
+    _descargarCSV(nombreArchivoReporteVentas(consulta) + '.csv', csv);
   }).catch(function() { toast('Error al exportar', true); });
+}
+
+function nombreArchivoReporteVentas(consulta) {
+  var partes = ['ventas', consulta.fi, consulta.ff];
+  if (consulta.canal) partes.push(consulta.canal);
+  if (consulta.cliente) partes.push(consulta.cliente === '0' ? 'sin_cliente' : 'cliente_' + consulta.cliente);
+  return partes.join('_');
 }
 
 function exportarMargenesCSV() {
@@ -17599,10 +17694,9 @@ async function actualizarAppInstalada() {
 
 // ─── PDF Downloads ────────────────────────────────────────────────
 function descargarReporteVentasPDF() {
-  var fi = document.getElementById('rep-fi').value;
-  var ff = document.getElementById('rep-ff').value;
-  if (!fi || !ff) { toast('Selecciona fechas primero', true); return; }
-  descargarArchivoAutenticado('/api/v1/reportes/ventas/pdf?fecha_inicio=' + encodeURIComponent(fi) + '&fecha_fin=' + encodeURIComponent(ff), 'ventas_' + fi + '_' + ff + '.pdf', 'PDF descargado', 'Error al descargar PDF');
+  var consulta = consultaReporteVentas();
+  if (!validarFechas(consulta.fi, consulta.ff)) return;
+  return descargarArchivoAutenticado('/api/v1/reportes/ventas/pdf?' + consulta.query, nombreArchivoReporteVentas(consulta) + '.pdf', 'PDF descargado', 'Error al descargar PDF');
 }
 
 function descargarReporteFiscalPDF(tipo) {

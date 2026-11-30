@@ -2,11 +2,14 @@
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from io import BytesIO
 
 import pytest
+from pypdf import PdfReader
 from sqlalchemy import event
 
 from app.core.config import settings
+from app.models.cliente import Cliente
 from app.models.egreso import Egreso
 from app.models.gasto_fijo import GastoFijo
 from app.models.venta import EstadoVenta, MetodoPago, PagoVenta, TerminalPago, Venta
@@ -71,6 +74,76 @@ def test_reporte_ventas_evitar_n_mas_uno(db, admin_user):
     assert "pagos_venta" in sentencias[0]
     assert "pago_externo_payload" not in sentencias[0]
     assert "detalles_venta" not in sentencias[0]
+
+
+def test_filtros_ventas_por_cliente_canal_y_periodo(client, auth_headers, db, admin_user, monkeypatch):
+    monkeypatch.setattr(settings, "APP_TIMEZONE", "America/Mexico_City")
+    cliente = Cliente(nombre="Cliente & Asociación <Sur>", activo=False, telefono="5551234567")
+    otro = Cliente(nombre="Cliente adicional")
+    anterior = Cliente(nombre="Cliente de otro periodo")
+    db.add_all([cliente, otro, anterior])
+    db.flush()
+    en_periodo = datetime(2026, 9, 4, 18, tzinfo=timezone.utc)
+    antes = datetime(2026, 9, 1, 5, 59, tzinfo=timezone.utc)
+    for folio, fecha, canal, vinculado, total, estado in [
+        ("MOSTRADOR", en_periodo, "mostrador", cliente, "120", EstadoVenta.COMPLETADA),
+        ("UBER", en_periodo, "uber_eats", cliente, "85.50", EstadoVenta.COMPLETADA),
+        ("CDMX", en_periodo, "cdmx", cliente, "150.25", EstadoVenta.COMPLETADA),
+        ("OTRO", en_periodo, "cdmx", otro, "600", EstadoVenta.COMPLETADA),
+        ("ANON-UBER", en_periodo, "uber_eats", None, "55", EstadoVenta.COMPLETADA),
+        ("ANON-POS", en_periodo, "mostrador", None, "30", EstadoVenta.COMPLETADA),
+        ("CANCELADA", en_periodo, "cdmx", cliente, "999", EstadoVenta.CANCELADA),
+        ("ANTERIOR", antes, "cdmx", anterior, "990", EstadoVenta.COMPLETADA),
+    ]:
+        venta = _venta(db, admin_user.id, folio, fecha, total, estado)
+        venta.canal = canal
+        venta.cliente = vinculado
+    db.commit()
+    ruta = "/api/v1/reportes/ventas"
+    periodo = {"fecha_inicio": "2026-09-01", "fecha_fin": "2026-09-30"}
+
+    def consultar(**filtros):
+        respuesta = client.get(ruta, params={**periodo, **filtros}, headers=auth_headers)
+        assert respuesta.status_code == 200
+        return respuesta.json()
+
+    todos = consultar()
+    assert todos["resumen"]["total"] == 1040.75
+    assert {c["nombre"] for c in todos["clientes"]} == {cliente.nombre, otro.nombre}
+    assert all(set(c) == {"id", "nombre"} for c in todos["clientes"])
+    assert todos["por_canal"]["uber_eats"] == {"label": "Uber Eats", "cantidad": 2, "total": 140.5}
+    assert todos["por_canal"]["cdmx"]["total"] == 750.25
+
+    assert consultar(cliente_id=cliente.id)["resumen"]["total"] == 355.75
+    assert consultar(canal="uber_eats")["resumen"]["total"] == 140.5
+    assert consultar(cliente_id=0, canal="uber_eats")["resumen"]["total"] == 55
+    assert consultar(cliente_id=otro.id, canal="uber_eats")["resumen"]["total"] == 0
+    filtrado = consultar(cliente_id=cliente.id, canal="cdmx")
+    assert filtrado["filtros"] == {
+        "cliente_id": cliente.id, "cliente_nombre": cliente.nombre,
+        "canal": "cdmx", "canal_nombre": "México (CDMX)",
+    }
+    assert filtrado["resumen"]["numero_ventas"] == 1
+    assert filtrado["resumen"]["total"] == filtrado["resumen"]["ticket_promedio"] == 150.25
+    assert filtrado["por_metodo_pago"]["efectivo"]["total"] == 150.25
+    assert filtrado["por_dia"] == {"2026-09-04": {"cantidad": 1, "total": 150.25}}
+    assert set(filtrado["por_canal"]) == {"cdmx"}
+    assert filtrado["clientes"] == todos["clientes"]
+
+    pdf = client.get(ruta + "/pdf", params={**periodo, "cliente_id": cliente.id, "canal": "cdmx"}, headers=auth_headers)
+    assert pdf.status_code == 200
+    assert pdf.headers["content-disposition"].endswith(f"_cdmx_cliente_{cliente.id}.pdf")
+    paginas = PdfReader(BytesIO(pdf.content)).pages
+    assert len(paginas) == 1
+    texto = paginas[0].extract_text()
+    assert cliente.nombre in texto
+    assert "México (CDMX)" in texto and "$150.25" in texto
+    assert "$750.25" not in texto and "$1,040.75" not in texto
+
+    for endpoint in (ruta, ruta + "/pdf"):
+        assert client.get(endpoint, params={**periodo, "canal": "méxico"}, headers=auth_headers).status_code == 422
+        assert client.get(endpoint, params={**periodo, "cliente_id": -1}, headers=auth_headers).status_code == 422
+        assert client.get(endpoint, params=periodo).status_code == 401
 
 
 def test_egresos_incluye_limites_y_excluye_anulados_y_presupuestos(db):

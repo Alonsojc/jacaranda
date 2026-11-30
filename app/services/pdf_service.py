@@ -144,7 +144,15 @@ def generar_reporte_ventas_pdf(reporte: dict) -> io.BytesIO:
     resumen = reporte.get("resumen", {})
 
     _header(story, styles, "Reporte de Ventas",
-            f"Periodo: {periodo.get('inicio', '')} a {periodo.get('fin', '')}")
+            f"Periodo del {periodo.get('inicio', '')} al {periodo.get('fin', '')}")
+
+    filtros = reporte.get("filtros", {})
+    if filtros.get("canal_nombre"):
+        story.append(Paragraph(f"Canal <b>{escape(filtros['canal_nombre'])}</b>", styles["Normal"]))
+    if filtros.get("cliente_nombre"):
+        story.append(Paragraph(f"Cliente <b>{escape(filtros['cliente_nombre'])}</b>", styles["Normal"]))
+    if filtros.get("canal_nombre") or filtros.get("cliente_nombre"):
+        story.append(Spacer(1, 4*mm))
 
     # KPIs
     kpi_data = [
@@ -169,6 +177,13 @@ def generar_reporte_ventas_pdf(reporte: dict) -> io.BytesIO:
     story.append(_tabla(fiscal_data, col_widths=[10*cm, 5*cm]))
     story.append(Spacer(1, 6*mm))
 
+    por_canal = reporte.get("por_canal", {})
+    if por_canal:
+        story.append(Paragraph("<b>Ventas por canal</b>", styles["Heading3"]))
+        canales = [[v["label"], str(v["cantidad"]), f"${v['total']:,.2f}"] for v in por_canal.values()]
+        story.append(_tabla([["Canal", "Tickets", "Total"], *canales], col_widths=[6*cm, 4*cm, 5*cm]))
+        story.append(Spacer(1, 6*mm))
+
     # Por método de pago
     por_metodo = reporte.get("por_metodo_pago", {})
     if por_metodo:
@@ -190,14 +205,16 @@ def generar_reporte_ventas_pdf(reporte: dict) -> io.BytesIO:
             dia_data.append([k, str(v["cantidad"]), f"${v['total']:,.2f}"])
         story.append(_tabla(dia_data, col_widths=[6*cm, 4*cm, 5*cm]))
 
-    # Footer
-    story.append(Spacer(1, 10*mm))
-    story.append(Paragraph(
-        f"<i>Generado el {operation_now().strftime('%d/%m/%Y %H:%M')} — {settings.RAZON_SOCIAL}</i>",
+    pie = Paragraph(
+        f"<i>Generado el {operation_now().strftime('%d/%m/%Y %H:%M')} — {escape(settings.RAZON_SOCIAL)}</i>",
         ParagraphStyle("Footer", parent=styles["Normal"], fontSize=7, textColor=colors.grey),
-    ))
+    )
+    _, altura_pie = pie.wrap(doc.width, doc.bottomMargin)
 
-    doc.build(story)
+    def imprimir_pie(canvas, documento):
+        pie.drawOn(canvas, documento.leftMargin, (documento.bottomMargin - altura_pie) / 2)
+
+    doc.build(story, onFirstPage=imprimir_pie, onLaterPages=imprimir_pie)
     buf.seek(0)
     return buf
 

@@ -139,6 +139,52 @@ run().catch(e=>{console.error(e);process.exit(1)});
     _node(js)
 
 
+def test_ventas_combina_cliente_y_canal_en_pantalla_y_exportaciones():
+    js = (PREAMBLE + _section("function initReportes", "function cargarReporteProductos")
+          + _section("function exportarVentasCSV", "function exportarMargenesCSV")
+          + _section("function descargarReporteVentasPDF", "function descargarReporteFiscalPDF") + r"""
+function descargarArchivoAutenticado(path, filename) { return {path,filename}; }
+async function run() {
+  const inicio = '2026-09-01', fin = '2026-09-30';
+  document.getElementById('rep-fi').value = inicio;
+  document.getElementById('rep-ff').value = fin;
+  document.getElementById('rep-canal').value = 'uber_eats';
+  const anterior = cargarReporteVentas();
+  document.getElementById('rep-canal').value = 'cdmx';
+  document.getElementById('rep-cliente').value = '7';
+  const actual = cargarReporteVentas();
+  const query = 'fecha_inicio=2026-09-01&fecha_fin=2026-09-30&canal=cdmx&cliente_id=7';
+  assert.ok(requests[1].path.endsWith(query));
+  const reporte = response(inicio,fin,120);
+  reporte.filtros = {canal:'cdmx',canal_nombre:'México (CDMX)',cliente_id:7,cliente_nombre:'  =7+2'};
+  reporte.por_canal = {cdmx:{label:'México (CDMX)',total:120,cantidad:2}};
+  reporte.por_metodo_pago = {bbva:{label:'Tarjeta BBVA',total:120,cantidad:2}};
+  requests[1].resolve(reporte); await actual;
+  requests[0].resolve(response(inicio,fin,800)); await anterior;
+  assert.equal(fields['rep-total'].textContent,'$120.00');
+  assert.ok(fields['rep-por-canal'].innerHTML.includes('México (CDMX)'));
+  assert.ok(fields['rep-metodo'].innerHTML.includes('Tarjeta BBVA (2)'));
+  assert.ok(fields['rep-ventas-estado'].textContent.includes('=7+2'));
+  const csv = exportarVentasCSV();
+  assert.equal(requests[2].path,requests[1].path);
+  requests[2].resolve(reporte); await csv;
+  assert.ok(csvResult.includes("Cliente,\"'  =7+2\""));
+  assert.ok(csvResult.includes('"México (CDMX)",2,120.00'));
+  const pdf = descargarReporteVentasPDF();
+  assert.equal(pdf.path,'/api/v1/reportes/ventas/pdf?' + query);
+  assert.equal(pdf.filename,'ventas_2026-09-01_2026-09-30_cdmx_cliente_7.pdf');
+
+  document.getElementById('rep-cliente').value = '0';
+  const sinCliente = cargarReporteVentas();
+  assert.ok(requests[3].path.endsWith('cliente_id=0'));
+  requests[3].resolve(reporte); await sinCliente;
+  assert.equal(fields['rep-total'].textContent,'--');
+}
+run().catch(e=>{console.error(e);process.exit(1)});
+""")
+    _node(js)
+
+
 def test_reports_toolbar_permissions_and_empty_chart_contract():
     assert 'class="report-period"' in HTML
     assert "Mes anterior" in HTML

@@ -1,6 +1,7 @@
 """Rutas de reportes financieros e impuestos."""
 
 from datetime import date
+from typing import Annotated
 from fastapi import APIRouter, Depends, Query, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -12,10 +13,15 @@ from app.services import pdf_service, backup_service
 from app.core.database import get_db
 from app.core.dependencies import require_admin_financials, require_permission, require_role
 from app.models.usuario import Usuario, RolUsuario
+from app.schemas.venta import CanalVenta
 from app.services import reportes_service as svc
 from app.services import alertas_service
 
 router = APIRouter()
+
+ClienteReporte = Annotated[int | None, Query(
+    ge=0, le=2_147_483_647, description="ID de cliente, o 0 para ventas sin cliente",
+)]
 
 
 def _validar_periodo(fecha_inicio: date, fecha_fin: date) -> None:
@@ -46,11 +52,15 @@ def gastos_hoy(
 def reporte_ventas(
     fecha_inicio: date = Query(...),
     fecha_fin: date = Query(...),
+    canal: CanalVenta | None = None,
+    cliente_id: ClienteReporte = None,
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("rep", "ver")),
 ):
     _validar_periodo(fecha_inicio, fecha_fin)
-    return svc.reporte_ventas_periodo(db, fecha_inicio, fecha_fin)
+    reporte = svc.reporte_ventas_periodo(db, fecha_inicio, fecha_fin, canal=canal, cliente_id=cliente_id)
+    reporte["clientes"] = svc.clientes_ventas_periodo(db, fecha_inicio, fecha_fin)
+    return reporte
 
 
 @router.get("/egresos", dependencies=[Depends(require_permission("rep", "ver"))])
@@ -324,16 +334,26 @@ def descargar_backup(
 def reporte_ventas_pdf(
     fecha_inicio: date = Query(...),
     fecha_fin: date = Query(...),
+    canal: CanalVenta | None = None,
+    cliente_id: ClienteReporte = None,
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("rep", "ver")),
 ):
     """Descarga reporte de ventas en PDF."""
     _validar_periodo(fecha_inicio, fecha_fin)
-    data = svc.reporte_ventas_periodo(db, fecha_inicio, fecha_fin)
+    data = svc.reporte_ventas_periodo(db, fecha_inicio, fecha_fin, canal=canal, cliente_id=cliente_id)
     buf = pdf_service.generar_reporte_ventas_pdf(data)
+    nombre = f"ventas_{fecha_inicio}_{fecha_fin}"
+    if canal:
+        nombre += f"_{canal}"
+    if cliente_id is not None:
+        nombre += f"_cliente_{cliente_id}" if cliente_id else "_sin_cliente"
     return StreamingResponse(
         buf, media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=ventas_{fecha_inicio}_{fecha_fin}.pdf"},
+        headers={
+            "Content-Disposition": f"attachment; filename={nombre}.pdf",
+            "Cache-Control": "private, no-store",
+        },
     )
 
 
