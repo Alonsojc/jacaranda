@@ -133,7 +133,9 @@ def test_filtros_ventas_por_cliente_canal_y_periodo(client, auth_headers, db, ad
     pdf = client.get(ruta + "/pdf", params={**periodo, "cliente_id": cliente.id, "canal": "cdmx"}, headers=auth_headers)
     assert pdf.status_code == 200
     assert pdf.headers["content-disposition"].endswith(f"_cdmx_cliente_{cliente.id}.pdf")
-    texto = "\n".join(pagina.extract_text() for pagina in PdfReader(BytesIO(pdf.content)).pages)
+    paginas = PdfReader(BytesIO(pdf.content)).pages
+    assert len(paginas) == 1
+    texto = paginas[0].extract_text()
     assert cliente.nombre in texto
     assert "México (CDMX)" in texto and "$150.25" in texto
     assert "$750.25" not in texto and "$1,040.75" not in texto

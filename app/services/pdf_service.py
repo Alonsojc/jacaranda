@@ -205,14 +205,16 @@ def generar_reporte_ventas_pdf(reporte: dict) -> io.BytesIO:
             dia_data.append([k, str(v["cantidad"]), f"${v['total']:,.2f}"])
         story.append(_tabla(dia_data, col_widths=[6*cm, 4*cm, 5*cm]))
 
-    # Footer
-    story.append(Spacer(1, 10*mm))
-    story.append(Paragraph(
-        f"<i>Generado el {operation_now().strftime('%d/%m/%Y %H:%M')} — {settings.RAZON_SOCIAL}</i>",
+    pie = Paragraph(
+        f"<i>Generado el {operation_now().strftime('%d/%m/%Y %H:%M')} — {escape(settings.RAZON_SOCIAL)}</i>",
         ParagraphStyle("Footer", parent=styles["Normal"], fontSize=7, textColor=colors.grey),
-    ))
+    )
+    _, altura_pie = pie.wrap(doc.width, doc.bottomMargin)
 
-    doc.build(story)
+    def imprimir_pie(canvas, documento):
+        pie.drawOn(canvas, documento.leftMargin, (documento.bottomMargin - altura_pie) / 2)
+
+    doc.build(story, onFirstPage=imprimir_pie, onLaterPages=imprimir_pie)
     buf.seek(0)
     return buf
 
