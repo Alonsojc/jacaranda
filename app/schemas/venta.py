@@ -8,6 +8,9 @@ from typing import Literal
 from app.models.venta import MetodoPago, FormaPago, EstadoVenta, TerminalPago
 
 
+CanalVenta = Literal["mostrador", "uber_eats", "cdmx"]
+
+
 def _cantidad_entera(v) -> int:
     try:
         cantidad = Decimal(str(v))
@@ -38,7 +41,7 @@ class PagoVentaCreate(BaseModel):
 
 class VentaCreate(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=80)
-    canal: Literal["mostrador", "uber_eats", "cdmx"] = "mostrador"
+    canal: CanalVenta = "mostrador"
     fecha_cobro_local: datetime | None = None
     total_esperado: Decimal | None = Field(default=None, ge=0, decimal_places=2)
     cliente_id: int | None = None

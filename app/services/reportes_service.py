@@ -4,23 +4,26 @@ Genera reportes de IVA, ISR, ventas y estado financiero.
 """
 
 from decimal import Decimal
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 import calendar
 from sqlalchemy.orm import Session, joinedload, load_only
 from sqlalchemy import func, and_, case
 
 from app.core.time_utils import (
-    normalize_database_datetime as _normalizar_fecha_db,
     operation_datetime as _fecha_hora_operacion,
     operation_period_bounds,
     operation_today as _hoy_operacion,
-    operation_timezone as _zona_operacion,
 )
 from app.models.venta import Venta, DetalleVenta, EstadoVenta, PagoVenta
+from app.models.cliente import Cliente
 from app.models.empleado import RegistroNomina
 from app.models.inventario import MovimientoInventario, TipoMovimiento, Ingrediente
 from app.models.egreso import Egreso
+from app.schemas.venta import CanalVenta
 from app.services.pago_metodos import CANAL_PAGO_LABELS, canal_pago
+
+
+ETIQUETAS_CANAL_VENTA = {"mostrador": "Mostrador", "uber_eats": "Uber Eats", "cdmx": "México (CDMX)"}
 
 
 def gastos_hoy(db: Session, fecha: date | None = None) -> dict:
@@ -104,30 +107,58 @@ def _proyeccion_mes_dias_completos(hoy: date, ventas_base: Decimal) -> dict:
     }
 
 
-def reporte_ventas_periodo(db: Session, fecha_inicio: date, fecha_fin: date) -> dict:
-    """Reporte de ventas por periodo con desglose fiscal."""
-    zona = _zona_operacion()
-    inicio_dt = _normalizar_fecha_db(
-        datetime.combine(fecha_inicio, datetime.min.time(), tzinfo=zona)
+def _ventas_completadas_periodo(db: Session, fecha_inicio: date, fecha_fin: date):
+    inicio_dt, fin_dt = operation_period_bounds(fecha_inicio, fecha_fin)
+    return db.query(Venta).filter(
+        Venta.fecha >= inicio_dt,
+        Venta.fecha <= fin_dt,
+        Venta.estado == EstadoVenta.COMPLETADA,
     )
-    fin_dt = _normalizar_fecha_db(
-        datetime.combine(fecha_fin, datetime.max.time(), tzinfo=zona)
+
+
+def clientes_ventas_periodo(db: Session, fecha_inicio: date, fecha_fin: date) -> list[dict]:
+    """Opciones del filtro, incluidas las cuentas inactivas con ventas históricas."""
+    clientes = (
+        _ventas_completadas_periodo(db, fecha_inicio, fecha_fin)
+        .join(Venta.cliente)
+        .with_entities(Cliente.id, Cliente.nombre)
+        .distinct()
+        .order_by(Cliente.nombre, Cliente.id)
+        .all()
     )
-    # Una consulta para ventas y pagos; no cargar partidas ni payloads de terminales.
-    ventas = db.query(Venta).options(
+    return [{"id": cliente.id, "nombre": cliente.nombre} for cliente in clientes]
+
+
+def reporte_ventas_periodo(
+    db: Session,
+    fecha_inicio: date,
+    fecha_fin: date,
+    *,
+    canal: CanalVenta | None = None,
+    cliente_id: int | None = None,
+) -> dict:
+    """Reporte de ventas del periodo y los filtros seleccionados."""
+    query = _ventas_completadas_periodo(db, fecha_inicio, fecha_fin)
+    nombre_cliente = None
+    if cliente_id == 0:
+        query = query.filter(Venta.cliente_id.is_(None))
+        nombre_cliente = "Sin cliente registrado"
+    elif cliente_id is not None:
+        query = query.filter(Venta.cliente_id == cliente_id)
+        nombre_cliente = query.join(Venta.cliente).with_entities(Cliente.nombre).limit(1).scalar()
+        nombre_cliente = nombre_cliente or f"Cliente #{cliente_id}"
+    if canal is not None:
+        query = query.filter(Venta.canal == canal)
+
+    # Cargar los pagos con sus ventas sin traer partidas ni payloads de terminales.
+    ventas = query.options(
         load_only(
             Venta.fecha, Venta.total, Venta.subtotal, Venta.iva_0,
-            Venta.iva_16, Venta.descuento, Venta.metodo_pago, Venta.terminal,
+            Venta.iva_16, Venta.descuento, Venta.metodo_pago, Venta.terminal, Venta.canal,
         ),
         joinedload(Venta.pagos).load_only(
             PagoVenta.metodo_pago, PagoVenta.terminal, PagoVenta.monto,
         ),
-    ).filter(
-        and_(
-            Venta.fecha >= inicio_dt,
-            Venta.fecha <= fin_dt,
-            Venta.estado == EstadoVenta.COMPLETADA,
-        )
     ).order_by(Venta.fecha, Venta.id).all()
 
     total_ventas = sum(v.total for v in ventas)
@@ -161,17 +192,15 @@ def reporte_ventas_periodo(db: Session, fecha_inicio: date, fecha_fin: date) -> 
         por_metodo[metodo]["cantidad"] += 1
         por_metodo[metodo]["total"] += v.total
 
-    # Ventas por día
+    # Desgloses por día operativo y por canal de venta.
     por_dia = {}
+    por_canal = {}
     for v in ventas:
-        fecha_venta = v.fecha
-        if fecha_venta.tzinfo is None:
-            fecha_venta = fecha_venta.replace(tzinfo=timezone.utc)
-        dia = fecha_venta.astimezone(zona).strftime("%Y-%m-%d")
-        if dia not in por_dia:
-            por_dia[dia] = {"cantidad": 0, "total": Decimal("0")}
-        por_dia[dia]["cantidad"] += 1
-        por_dia[dia]["total"] += v.total
+        dia = _fecha_hora_operacion(v.fecha).date().isoformat()
+        for grupo, clave in ((por_dia, dia), (por_canal, v.canal)):
+            datos = grupo.setdefault(clave, {"cantidad": 0, "total": Decimal("0")})
+            datos["cantidad"] += 1
+            datos["total"] += v.total
 
     proyeccion = None
     hoy = _hoy_operacion()
@@ -188,6 +217,12 @@ def reporte_ventas_periodo(db: Session, fecha_inicio: date, fecha_fin: date) -> 
 
     return {
         "periodo": {"inicio": fecha_inicio.isoformat(), "fin": fecha_fin.isoformat()},
+        "filtros": {
+            "canal": canal,
+            "canal_nombre": ETIQUETAS_CANAL_VENTA.get(canal),
+            "cliente_id": cliente_id,
+            "cliente_nombre": nombre_cliente,
+        },
         "proyeccion": proyeccion,
         "resumen": {
             "numero_ventas": len(ventas),
@@ -209,6 +244,14 @@ def reporte_ventas_periodo(db: Session, fecha_inicio: date, fecha_fin: date) -> 
         "por_dia": {
             k: {"cantidad": v["cantidad"], "total": float(v["total"])}
             for k, v in sorted(por_dia.items())
+        },
+        "por_canal": {
+            k: {
+                "label": ETIQUETAS_CANAL_VENTA.get(k, "Otro canal"),
+                "cantidad": v["cantidad"],
+                "total": float(v["total"]),
+            }
+            for k, v in por_canal.items()
         },
     }
 
