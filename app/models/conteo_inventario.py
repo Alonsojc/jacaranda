@@ -1,14 +1,17 @@
 """Modelo de conteo diario de inventario (reemplaza el pizarrón del refri)."""
 
 from datetime import datetime, timezone, date
-from decimal import Decimal
 from sqlalchemy import (
-    String, Integer, DateTime, Date, ForeignKey, Text,
-    Numeric, Boolean,
+    Integer, DateTime, Date, ForeignKey, Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from typing import TYPE_CHECKING
+
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.inventario import Producto
 
 
 class ConteoInventario(Base):

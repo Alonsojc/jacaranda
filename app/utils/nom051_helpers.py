@@ -7,7 +7,7 @@ from decimal import Decimal
 
 
 # Umbrales NOM-051 Fase 3 (vigente desde oct 2025) - productos sólidos
-UMBRALES_SOLIDOS = {
+UMBRALES_SOLIDOS: dict[str, int | Decimal] = {
     "exceso_calorias_kcal_100g": 275,
     "exceso_azucares_g_100g": Decimal("10.0"),
     "exceso_grasas_saturadas_g_100g": Decimal("4.0"),
@@ -16,7 +16,7 @@ UMBRALES_SOLIDOS = {
 }
 
 # Para líquidos
-UMBRALES_LIQUIDOS = {
+UMBRALES_LIQUIDOS: dict[str, int | Decimal] = {
     "exceso_calorias_kcal_100ml": 70,
     "exceso_azucares_g_100ml": Decimal("5.0"),
     "exceso_grasas_saturadas_g_100ml": Decimal("2.0"),

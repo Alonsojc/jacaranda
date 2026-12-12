@@ -1,9 +1,9 @@
 """Schemas de punto de venta."""
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, RootModel, Field, field_validator, model_validator
 from decimal import Decimal
-from datetime import datetime, timezone
-from typing import Literal
+from datetime import date, datetime, timezone
+from typing import Annotated, Literal
 
 from app.models.venta import MetodoPago, FormaPago, EstadoVenta, TerminalPago
 
@@ -144,22 +144,19 @@ class VentaResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class DetalleVentaEdicion(BaseModel):
-    id: int = Field(..., gt=0)
-    producto_id: int | None = Field(default=None, gt=0)
-    precio_unitario: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
-
-    model_config = {"extra": "forbid"}
+class CambioProducto(BaseModel, extra="forbid"):
+    id: int = Field(gt=0)
+    producto_id: int = Field(gt=0)
 
 
-class VentaEdicion(BaseModel):
-    modo: Literal["productos", "precios"]
-    revision: int = Field(..., ge=0)
-    motivo: str = Field(..., min_length=5, max_length=500)
-    detalles: list[DetalleVentaEdicion] = Field(..., min_length=1, max_length=500)
-    monto_recibido: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+class CambioPrecio(BaseModel, extra="forbid"):
+    id: int = Field(gt=0)
+    precio_unitario: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
 
-    model_config = {"extra": "forbid"}
+
+class CorreccionTicket(BaseModel, extra="forbid"):
+    revision: int = Field(ge=0)
+    motivo: str = Field(min_length=5, max_length=500)
 
     @field_validator("motivo")
     @classmethod
@@ -169,18 +166,24 @@ class VentaEdicion(BaseModel):
             raise ValueError("El motivo debe tener al menos 5 caracteres")
         return value
 
+
+class CorreccionProductos(CorreccionTicket):
+    modo: Literal["productos"]
+    detalles: list[CambioProducto] = Field(min_length=1, max_length=500)
+
+
+class CorreccionPrecios(CorreccionTicket):
+    modo: Literal["precios"]
+    detalles: list[CambioPrecio] = Field(min_length=1, max_length=500)
+    monto_recibido: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+
+
+class VentaEdicion(RootModel[Annotated[CorreccionProductos | CorreccionPrecios, Field(discriminator="modo")]]):
     @model_validator(mode="after")
-    def validar_modo(self):
-        if len({item.id for item in self.detalles}) != len(self.detalles):
+    def validar_partidas(self):
+        items = self.root.detalles
+        if len({item.id for item in items}) != len(items):
             raise ValueError("No repitas partidas del ticket")
-        for item in self.detalles:
-            if self.modo == "productos":
-                if item.producto_id is None or "precio_unitario" in item.model_fields_set:
-                    raise ValueError("Cambiar producto conserva el precio original")
-            elif item.precio_unitario is None or "producto_id" in item.model_fields_set:
-                raise ValueError("Cambiar precio conserva el producto original")
-        if self.modo == "productos" and "monto_recibido" in self.model_fields_set:
-            raise ValueError("Cambiar producto conserva el pago original")
         return self
 
 
@@ -206,7 +209,13 @@ class TicketResponse(BaseModel):
 
 # --- Corte de caja ---
 
+class TurnoCorte(BaseModel):
+    fecha: date
+    numero: int = Field(ge=1)
+
+
 class CorteCajaCreate(BaseModel):
+    turno_esperado: TurnoCorte | None = None
     fondo_inicial: Decimal = Field(..., ge=0)
     efectivo_real: Decimal = Field(..., ge=0)
     retiros: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)

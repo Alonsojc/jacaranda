@@ -1,7 +1,7 @@
 """Servicio de ventas a cafeterías con crédito."""
 
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func
@@ -570,7 +570,7 @@ def _pago_repetido(db: Session, venta_id: int, data: PagoCafeteriaCreate):
         return None
     if (
         pago.venta_id != venta_id
-        or _q(data.monto) != pago.monto
+        or data.monto is None or _q(data.monto) != pago.monto
         or pago.metodo_pago != _normalizar_metodo_terminal(data.metodo_pago, data.terminal)
         or pago.terminal != data.terminal
         or _limpiar_texto(pago.referencia) != _limpiar_texto(data.referencia)

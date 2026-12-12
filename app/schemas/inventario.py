@@ -215,13 +215,12 @@ class ProductoUpdate(BaseModel):
     caja_cantidad: Decimal | None = Field(default=None, ge=0)
 
 
-class ProductoResponse(BaseModel):
+class ProductoCatalogo(BaseModel):
+    """Datos de venta. Los costos y la configuración pertenecen a Inventario."""
+
     id: int
-    codigo: str
     nombre: str
-    descripcion: str | None
     imagen: str | None = None
-    categoria_id: int | None
     familia_id: int | None = None
     familia_nombre: str | None = None
     presentacion: str | None = None
@@ -229,20 +228,26 @@ class ProductoResponse(BaseModel):
     precio_cafeteria: Decimal | None = None
     precio_uber_eats: Decimal | None = None
     precio_cdmx: Decimal | None = None
-    costo_produccion: Decimal
-    unidad_medida: UnidadMedida
     stock_actual: Decimal
     stock_minimo: Decimal
+    activo: bool
+
+    model_config = {"from_attributes": True}
+
+
+class ProductoResponse(ProductoCatalogo):
+    codigo: str
+    descripcion: str | None
+    categoria_id: int | None
+    costo_produccion: Decimal
+    unidad_medida: UnidadMedida
     caja_ingrediente_id: int | None = None
     caja_cantidad: Decimal
     tasa_iva: TasaIVA
     clave_prod_serv_sat: str
     alergenos: str | None
     vida_util_dias: int | None
-    activo: bool
     creado_en: datetime
-
-    model_config = {"from_attributes": True}
 
 
 # --- Movimientos de inventario ---

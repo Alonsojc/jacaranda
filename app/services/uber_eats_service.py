@@ -49,7 +49,8 @@ def preparar_catalogo(db: Session) -> dict:
     filas = []
     for producto in productos:
         precio = producto.precio_uber_eats
-        con_precio = precio is not None and precio > 0
+        if precio is not None and precio <= 0:
+            precio = None
         filas.append({
             "producto_id": producto.id,
             # El codigo editable y el nombre no son claves de integracion.
@@ -58,9 +59,9 @@ def preparar_catalogo(db: Session) -> dict:
             "nombre": producto.nombre,
             "familia": producto.familia.nombre if producto.familia else None,
             "presentacion": producto.presentacion,
-            "precio_uber_eats": str(precio) if con_precio else None,
-            "precio_centavos": int(precio * Decimal("100")) if con_precio else None,
-            "con_precio": con_precio,
+            "precio_uber_eats": str(precio) if precio is not None else None,
+            "precio_centavos": int(precio * Decimal("100")) if precio is not None else None,
+            "con_precio": precio is not None,
             "sin_stock": producto.stock_actual <= 0,
         })
     return {

@@ -10,7 +10,7 @@ import json
 import re
 import uuid
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import quote
 
@@ -185,11 +185,7 @@ def aplicar_expiracion_puntos(
 
 # ── Niveles ──────────────────────────────────────────────────────────
 
-NIVELES_CONFIG = {
-    NivelLealtad.BRONCE: {"min": 0, "max": 499, "multiplicador": 1.0},
-    NivelLealtad.PLATA:  {"min": 500, "max": 1499, "multiplicador": 1.5},
-    NivelLealtad.ORO:    {"min": 1500, "max": None, "multiplicador": 2.0},
-}
+MULTIPLICADORES = {NivelLealtad.BRONCE: 1.0, NivelLealtad.PLATA: 1.5, NivelLealtad.ORO: 2.0}
 
 
 def calcular_nivel(puntos_historicos: int) -> NivelLealtad:
@@ -203,7 +199,7 @@ def calcular_nivel(puntos_historicos: int) -> NivelLealtad:
 
 def multiplicador_puntos(nivel: NivelLealtad) -> float:
     """Retorna el multiplicador de puntos segun nivel."""
-    return NIVELES_CONFIG[nivel]["multiplicador"]
+    return MULTIPLICADORES[nivel]
 
 
 # ── Puntos ───────────────────────────────────────────────────────────
@@ -409,7 +405,7 @@ def obtener_tarjeta_publica(db: Session, qr_code: str) -> dict:
             "cumpleanos_promo_activa": bool(config.cumpleanos_promo_activa),
         },
         "tarjeta_qr": cliente.tarjeta_qr,
-        "url_publica": _url_tarjeta_cliente(cliente.tarjeta_qr),
+        "url_publica": _url_tarjeta_cliente(qr_code),
     }
 
 
@@ -578,13 +574,14 @@ def generar_apple_pkpass(db: Session, qr_code: str) -> bytes:
 
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
     from cryptography.hazmat.primitives.serialization import pkcs7
 
     cliente = _public_cliente_por_qr(db, qr_code)
     config = obtener_configuracion(db)
     recompensa = progreso_recompensa(cliente, config)
-    public_url = _url_tarjeta_cliente(cliente.tarjeta_qr)
-    serial = "jacaranda-" + re.sub(r"[^A-Za-z0-9.-]", "-", cliente.tarjeta_qr)
+    public_url = _url_tarjeta_cliente(qr_code)
+    serial = "jacaranda-" + re.sub(r"[^A-Za-z0-9.-]", "-", qr_code)
     pass_json = {
         "formatVersion": 1,
         "passTypeIdentifier": settings.APPLE_WALLET_PASS_TYPE_ID,
@@ -666,6 +663,8 @@ def generar_apple_pkpass(db: Session, qr_code: str) -> bytes:
         _pem_bytes(settings.APPLE_WALLET_KEY_PEM),
         password=None,
     )
+    if not isinstance(key, (rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey)):
+        raise ValueError("Clave de Apple Wallet incompatible")
     wwdr = x509.load_pem_x509_certificate(_pem_bytes(settings.APPLE_WALLET_WWDR_PEM))
     builder = pkcs7.PKCS7SignatureBuilder().set_data(manifest_bytes)
     builder = builder.add_signer(cert, key, hashes.SHA256()).add_certificate(wwdr)
@@ -703,11 +702,13 @@ def _google_class_id() -> str:
 def generar_google_wallet_url(db: Session, cliente: Cliente) -> str:
     """Genera el Save to Google Wallet URL sin llamar APIs externas."""
     from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import padding
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
     service_account = _wallet_service_account()
     config = obtener_configuracion(db)
     recompensa = progreso_recompensa(cliente, config)
+    if not cliente.tarjeta_qr:
+        raise ValueError("El cliente no tiene tarjeta")
     public_url = _url_tarjeta_cliente(cliente.tarjeta_qr)
     issuer = settings.GOOGLE_WALLET_ISSUER_ID.strip()
     object_id = issuer + ".jacaranda_" + re.sub(r"[^A-Za-z0-9_]", "_", cliente.tarjeta_qr)
@@ -766,6 +767,8 @@ def generar_google_wallet_url(db: Session, cliente: Cliente) -> str:
         _pem_bytes(service_account["private_key"]),
         password=None,
     )
+    if not isinstance(key, rsa.RSAPrivateKey):
+        raise ValueError("Google Wallet requiere una clave RSA")
     signature = key.sign(signing_input.encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
     token = signing_input + "." + _b64url(signature)
     return "https://pay.google.com/gp/v/save/" + quote(token, safe="")

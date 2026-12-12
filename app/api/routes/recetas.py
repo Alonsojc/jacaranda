@@ -1,6 +1,7 @@
 """Rutas de recetas, producción y optimización."""
 
 from decimal import Decimal
+from typing import NotRequired, TypedDict
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -9,8 +10,7 @@ from app.core.dependencies import require_admin_or_override, require_permission
 from app.models.usuario import Usuario
 from app.services.auditoria_service import registrar_evento
 from app.schemas.receta import (
-    RecetaCreate, RecetaUpdate, RecetaResponse, CostoRecetaResponse,
-    HorneadoMasivoCreate, OrdenProduccionCreate, OrdenProduccionResponse,
+    RecetaCreate, RecetaUpdate, RecetaResponse, HorneadoMasivoCreate, OrdenProduccionCreate, OrdenProduccionResponse,
 )
 from app.services import receta_service as svc
 from app.services import produccion_service
@@ -239,6 +239,16 @@ def completar_produccion(
         raise HTTPException(status_code=400, detail=str(e))
 
 
+class Horneado(TypedDict):
+    receta_id: int
+    receta: str
+    cantidad: int
+    piezas_producidas: int
+    producto_id: int
+    producto: str
+    stock_producto: NotRequired[float]
+
+
 @router.post("/hornear-masivo")
 def hornear_masivo(
     data: HorneadoMasivoCreate,
@@ -348,7 +358,7 @@ def hornear_masivo(
             "faltantes": faltantes,
         })
 
-    resultados = []
+    resultados: list[Horneado] = []
     try:
         for receta in recetas:
             cantidad = cantidades_por_receta[receta.id]
@@ -416,7 +426,7 @@ def hornear_masivo(
         "mensaje": "Horneado del día registrado",
         "total_recetas": len(resultados),
         "total_tandas": sum(cantidades_por_receta.values()),
-        "total_piezas": sum(r["piezas_producidas"] for r in resultados),
+        "total_piezas": total_piezas,
         "resultados": resultados,
     }
 
@@ -432,7 +442,7 @@ def hornear(
     Hornear: descuenta ingredientes según receta y suma productos terminados.
     Ejemplo: hornear 2 tandas de Nutella = descuenta 2x ingredientes, suma 2x productos.
     """
-    from app.models.receta import Receta, RecetaIngrediente
+    from app.models.receta import Receta
     from app.models.inventario import Ingrediente, Producto, TipoMovimiento
     from app.schemas.inventario import MovimientoCreate
     from app.services.inventario_service import registrar_movimiento

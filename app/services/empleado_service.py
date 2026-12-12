@@ -4,7 +4,7 @@ Cumple con LFT, IMSS, ISR nómina.
 """
 
 from decimal import Decimal
-from datetime import date, datetime, timezone
+from datetime import date
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import operation_now, operation_today
@@ -135,7 +135,7 @@ def calcular_nomina(db: Session, data: NominaCalculoRequest) -> RegistroNomina:
         RegistroAsistencia.fecha <= data.periodo_fin,
     ).all()
 
-    total_horas_extra = sum(a.horas_extra for a in asistencias)
+    total_horas_extra = sum((a.horas_extra for a in asistencias), Decimal(0))
     horas_dobles = min(total_horas_extra, Decimal("9"))
     horas_triples = max(total_horas_extra - Decimal("9"), Decimal("0"))
     monto_horas_extra = calcular_horas_extra(
@@ -269,7 +269,7 @@ def generar_recibo_nomina_pdf(db: Session, nomina_id: int):
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm, cm
     from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable,
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Flowable,
     )
     from app.services.pdf_service import _header, _tabla
 
@@ -288,7 +288,7 @@ def generar_recibo_nomina_pdf(db: Session, nomina_id: int):
         topMargin=2 * cm, bottomMargin=2 * cm,
     )
     styles = getSampleStyleSheet()
-    story = []
+    story: list[Flowable] = []
 
     # Header
     _header(

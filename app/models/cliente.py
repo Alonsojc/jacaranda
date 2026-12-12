@@ -9,7 +9,12 @@ from decimal import Decimal
 from sqlalchemy import String, Boolean, DateTime, Date, Text, Numeric, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from typing import TYPE_CHECKING
+
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.venta import Venta
 
 
 class Cliente(Base):

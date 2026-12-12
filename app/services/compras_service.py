@@ -5,7 +5,7 @@ Servicio de gestión de proveedores y compras.
 
 import json
 from decimal import Decimal
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, and_
 from sqlalchemy.exc import IntegrityError
@@ -288,7 +288,7 @@ def recibir_orden(
         detalles_map = {d.id: d for d in orden.detalles}
         toda_completa = True
         datos_anteriores: dict[str, dict] = {"estado": orden.estado.value, "detalles": {}}
-        datos_nuevos: dict[str, dict] = {"detalles": {}}
+        recibidos: dict[str, dict[str, Decimal]] = {}
 
         for item in items_recibidos:
             detalle = detalles_map.get(item["detalle_id"])
@@ -331,7 +331,7 @@ def recibir_orden(
             )
             db.add(mov)
 
-            datos_nuevos["detalles"][str(detalle.id)] = {
+            recibidos[str(detalle.id)] = {
                 "cantidad_recibida": detalle.cantidad_recibida,
                 "stock_ingrediente": ingrediente.stock_actual,
             }
@@ -348,7 +348,6 @@ def recibir_orden(
         else:
             orden.estado = EstadoOrdenCompra.PARCIAL
 
-        datos_nuevos["estado"] = orden.estado.value
         registrar_evento(
             db,
             usuario_id=usuario_id,
@@ -358,7 +357,7 @@ def recibir_orden(
             entidad="ordenes_compra",
             entidad_id=orden.id,
             datos_anteriores=datos_anteriores,
-            datos_nuevos=datos_nuevos,
+            datos_nuevos={"detalles": recibidos, "estado": orden.estado.value},
             commit=False,
         )
 
@@ -676,7 +675,7 @@ def dashboard_compras(db: Session) -> dict:
             EstadoCuentaPagar.PENDIENTE,
             EstadoCuentaPagar.PARCIAL,
         ])
-    ).first()
+    ).one()
     total_por_pagar = float(pendientes[0])
     num_cuentas_pendientes = pendientes[1]
 
@@ -693,7 +692,7 @@ def dashboard_compras(db: Session) -> dict:
             ]),
             CuentaPagar.fecha_vencimiento < hoy,
         )
-    ).first()
+    ).one()
     total_vencido = float(vencidas[0])
     num_cuentas_vencidas = vencidas[1]
 

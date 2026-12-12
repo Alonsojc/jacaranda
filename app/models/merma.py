@@ -6,13 +6,19 @@ Trazabilidad de pérdidas por caducidad, producción, daño u otros motivos.
 from datetime import datetime, date, timezone
 from decimal import Decimal
 from sqlalchemy import (
-    String, Integer, DateTime, Date, ForeignKey, Text,
+    String, DateTime, Date, ForeignKey, Text,
     Numeric, Enum as SAEnum,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 import enum
 
+from typing import TYPE_CHECKING
+
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.inventario import Ingrediente, LoteIngrediente, Producto
+    from app.models.usuario import Usuario
 
 
 class TipoMerma(str, enum.Enum):

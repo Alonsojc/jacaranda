@@ -1,7 +1,6 @@
 """Servicio de tracking de entregas."""
 
-from datetime import date, datetime, timezone
-from decimal import Decimal
+from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -106,9 +105,10 @@ def dashboard_delivery(db: Session) -> dict:
     if entregas_hoy:
         tiempos = [
             (p.entregado_en - p.en_ruta_en).total_seconds() / 60
-            for p in entregas_hoy
+            for p in entregas_hoy if p.entregado_en is not None and p.en_ruta_en is not None
         ]
-        tiempo_promedio = round(sum(tiempos) / len(tiempos), 1)
+        if tiempos:
+            tiempo_promedio = round(sum(tiempos) / len(tiempos), 1)
 
     return {
         "en_ruta": en_ruta,

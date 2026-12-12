@@ -24,7 +24,7 @@ _firebase_init_failed = False
 class ConnectionManager:
     """Administrador de conexiones WebSocket en memoria."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.active_connections: dict[int, list[WebSocket]] = {}
 
     async def connect(self, user_id: int, websocket: WebSocket):
@@ -109,20 +109,15 @@ async def notificar_stock_bajo(producto_nombre: str, stock_actual: float, stock_
 
 async def notificar_pedido_nuevo(pedido_data: dict):
     """Notifica a todos los usuarios conectados sobre un nuevo pedido."""
-    mensaje = {
+    datos = {campo: pedido_data.get(campo) for campo in (
+        "pedido_id", "folio", "cliente", "fecha_entrega", "total", "origen",
+    )}
+    await manager.broadcast({
         "tipo": "nuevo_pedido",
-        "datos": {
-            "pedido_id": pedido_data.get("pedido_id"),
-            "folio": pedido_data.get("folio"),
-            "cliente": pedido_data.get("cliente"),
-            "fecha_entrega": pedido_data.get("fecha_entrega"),
-            "total": pedido_data.get("total"),
-            "origen": pedido_data.get("origen"),
-        },
+        "datos": datos,
         "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-    await manager.broadcast(mensaje)
-    await asyncio.to_thread(enviar_fcm_pedido_nuevo, mensaje["datos"])
+    })
+    await asyncio.to_thread(enviar_fcm_pedido_nuevo, datos)
     logger.info("Notificación nuevo_pedido: id=%s", pedido_data.get("pedido_id"))
 
 

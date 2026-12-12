@@ -30,7 +30,7 @@ def get_current_user(
         payload = decode_access_token(token)
         if payload.get("type") != "access":
             raise credentials_exception
-        user_id: int = payload.get("sub")
+        user_id = payload.get("sub")
         if user_id is None:
             raise credentials_exception
     except JWTError:
@@ -188,7 +188,7 @@ def require_admin_or_override(module: str, action: str, *, require_password: boo
                 detail="El motivo es obligatorio para autorizar esta acción",
             )
 
-        datos = {"accion": action, "metodo": metodo, "motivo": motivo_limpio}
+        datos: dict[str, str | int] = {"accion": action, "metodo": metodo, "motivo": motivo_limpio}
         if authorizing_admin is not None:
             datos.update({"admin_id": authorizing_admin.id, "admin_nombre": authorizing_admin.nombre})
         registrar_evento(

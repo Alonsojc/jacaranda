@@ -3,18 +3,18 @@ Servicio de alertas automáticas del sistema.
 Consolida alertas de stock, caducidades, pedidos y mermas.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
 
 from app.core.time_utils import operation_day_bounds, operation_today
 from app.models.inventario import (
-    Ingrediente, Producto, LoteIngrediente,
+    Ingrediente, Producto,
     MovimientoInventario, TipoMovimiento,
 )
+from app.services.inventario_service import ingredientes_por_caducar
 from app.models.pedido import Pedido, EstadoPedido
-from app.models.venta import Venta, EstadoVenta
 
 
 def alertas_consolidadas(db: Session) -> dict:
@@ -150,18 +150,9 @@ def _alertas_recetas_sin_ingredientes(db: Session) -> list[dict]:
 def _alertas_caducidades(db: Session, dias_aviso: int = 3) -> list[dict]:
     """Lotes de ingredientes próximos a caducar o ya caducados."""
     hoy = operation_today()
-    limite = hoy + timedelta(days=dias_aviso)
-
-    lotes = db.query(LoteIngrediente).options(joinedload(LoteIngrediente.ingrediente)).filter(
-        and_(
-            LoteIngrediente.fecha_caducidad.isnot(None),
-            LoteIngrediente.fecha_caducidad <= limite,
-            LoteIngrediente.cantidad_disponible > 0,
-        )
-    ).all()
-
     alertas = []
-    for lote in lotes:
+    for lote in ingredientes_por_caducar(db, dias_aviso, hoy=hoy):
+        assert lote.fecha_caducidad is not None
         ing = lote.ingrediente
         dias_restantes = (lote.fecha_caducidad - hoy).days
         alertas.append({
@@ -175,7 +166,7 @@ def _alertas_caducidades(db: Session, dias_aviso: int = 3) -> list[dict]:
             ),
         })
 
-    return sorted(alertas, key=lambda a: a["dias_restantes"])
+    return alertas
 
 
 def _alertas_pedidos(db: Session) -> list[dict]:

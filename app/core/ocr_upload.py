@@ -16,10 +16,11 @@ async def leer_archivo_ocr(archivo: UploadFile) -> tuple[bytes, str]:
                 raise HTTPException(status_code=413, detail="El ticket supera el limite de 20 MB")
     finally:
         await archivo.close()
-    mime = detect_mime(contenido)
+    datos = bytes(contenido)
+    mime = detect_mime(datos)
     if mime is None:
         raise HTTPException(
             status_code=400,
             detail="Usa una foto JPG, PNG, WebP o GIF, o un PDF. Para HEIC, exporta la foto como JPG.",
         )
-    return bytes(contenido), mime
+    return datos, mime

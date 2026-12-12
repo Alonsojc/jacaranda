@@ -22,9 +22,7 @@ from app.core.database import engine, Base, SessionLocal
 from app.core.security import get_password_hash
 from app.api.routes import router as api_router
 
-# Importar todos los modelos para que se registren en Base.metadata
-import app.models  # noqa: F401
-from app.models.usuario import Usuario, RolUsuario
+from app.models import Usuario, RolUsuario
 
 
 # ─── Logging estructurado ──────────────────────────────────────────

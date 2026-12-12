@@ -75,7 +75,8 @@ def _datos_ticket(venta: Venta) -> dict:
     return VentaResponse.model_validate(venta).model_dump(mode="json")
 
 
-def editar_ticket(db: Session, venta_id: int, data: VentaEdicion, usuario_id: int) -> Venta:
+def editar_ticket(db: Session, venta_id: int, solicitud: VentaEdicion, usuario_id: int) -> Venta:
+    data = solicitud.root
     try:
         # Lock the sale before loading its collections (outer joins cannot be locked on PostgreSQL).
         venta = bloquear_venta_y_caja(db, venta_id)

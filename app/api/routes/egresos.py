@@ -995,7 +995,7 @@ def crear_egreso(
     return egreso
 
 
-def _firma_duplicado(datos: dict) -> tuple:
+def _firma_duplicado(datos: dict) -> tuple[str, Decimal, str, str]:
     return (str(datos["fecha"]), Decimal(str(datos["monto"])),
             excel_import.normalizar(datos.get("proveedor")), datos["metodo_pago"])
 
@@ -1012,7 +1012,7 @@ def _coincidencias_foto(db: Session, filas: list[dict]) -> dict:
     # not another purchase. Photos require explicit review of that conflict.
     fechas = {date.fromisoformat(f["datos"]["fecha"]) for f in filas if f.get("datos")}
     existentes = db.query(Egreso).filter(Egreso.activo.is_(True), Egreso.fecha.in_(fechas)).all() if fechas else []
-    resultado = {}
+    resultado: dict[tuple[str, str, str | Decimal], int] = {}
     for e in existentes:
         resultado[("proveedor", e.fecha.isoformat(), excel_import.normalizar(e.proveedor))] = e.id
         resultado[("monto", e.fecha.isoformat(), Decimal(str(e.monto)))] = e.id
@@ -1153,8 +1153,8 @@ def _construir_vista_excel(resultado, huella, nombre, config, db, user):
     conflictos = _coincidencias_foto(db, validas) if tipo == "foto" else {}
     claves = [f["datos"]["idempotency_key"] for f in validas]
     registradas = {e.idempotency_key: e for e in db.query(Egreso).filter(Egreso.idempotency_key.in_(claves)).all()} if claves else {}
-    vistas = {}
-    vistas_foto = {}
+    vistas: dict[tuple[str, Decimal, str, str], int] = {}
+    vistas_foto: dict[tuple[str, Decimal, str], int] = {}
     for fila in validas:
         datos, firma = fila["datos"], _firma_duplicado(fila["datos"])
         anterior = registradas.get(datos["idempotency_key"])

@@ -11,7 +11,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import operation_datetime, operation_now
@@ -70,7 +70,7 @@ def generar_estado_cuenta_pdf(db: Session, cafeteria_id=None, cafeteria_nombre=N
     cell_style = ParagraphStyle("CuentaCell", parent=styles["Normal"], fontSize=8, leading=11)
     small_style = ParagraphStyle("CuentaSmall", parent=styles["Normal"], fontSize=8, leading=11,
                                 textColor=colors.HexColor("#555555"))
-    story = []
+    story: list[Flowable] = []
     _header(story, styles, "Estado de cuenta de Cafeterías", escape(data["cliente"]))
     story.append(Paragraph(f"Al {data['generado_en']:%d/%m/%Y %H:%M} | Importes en MXN", small_style))
     story.append(Spacer(1, 4 * mm))

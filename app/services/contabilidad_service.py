@@ -4,7 +4,8 @@ balance general, estado de resultados y conciliación bancaria.
 """
 
 from decimal import Decimal
-from datetime import date, datetime, timezone
+from datetime import date, datetime
+from typing import TypedDict
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import func, and_, or_, case
 
@@ -100,18 +101,16 @@ _CATALOGO_DEFAULT = [
 ]
 
 
-def catalogo_cuentas(db: Session) -> list[dict]:
+def catalogo_cuentas(db: Session) -> dict[str, list[dict]]:
     """Retorna catálogo de cuentas agrupado por tipo."""
     cuentas = db.query(CuentaContable).filter(
         CuentaContable.activa.is_(True)
     ).order_by(CuentaContable.codigo).all()
 
-    resultado = {}
+    resultado: dict[str, list[dict]] = {}
     for c in cuentas:
         tipo = c.tipo.value
-        if tipo not in resultado:
-            resultado[tipo] = []
-        resultado[tipo].append({
+        resultado.setdefault(tipo, []).append({
             "id": c.id,
             "codigo": c.codigo,
             "nombre": c.nombre,
@@ -146,7 +145,7 @@ def seedear_catalogo(db: Session) -> int:
         return 0
 
     # Build parent mapping
-    cuentas_map = {}
+    cuentas_map: dict[str, int] = {}
     for codigo, nombre, tipo, naturaleza, nivel in _CATALOGO_DEFAULT:
         padre_id = None
         if nivel == 2:
@@ -229,6 +228,19 @@ def crear_asiento(
     return asiento
 
 
+class LineaDiario(TypedDict):
+    cuenta_codigo: str
+    cuenta_nombre: str
+    debe: float
+    haber: float
+    concepto: str | None
+
+
+class SaldoCuenta(TypedDict):
+    cuenta: str
+    saldo: float
+
+
 def libro_diario(db: Session, fecha_inicio: date, fecha_fin: date) -> list[dict]:
     """Libro diario: asientos con líneas en un periodo."""
     asientos = db.query(AsientoContable).options(
@@ -242,7 +254,7 @@ def libro_diario(db: Session, fecha_inicio: date, fecha_fin: date) -> list[dict]
 
     resultado = []
     for a in asientos:
-        lineas = []
+        lineas: list[LineaDiario] = []
         for l in a.lineas:
             lineas.append({
                 "cuenta_codigo": l.cuenta.codigo,
@@ -308,20 +320,20 @@ def balance_general(db: Session, fecha_corte: date | None = None) -> dict:
     ).scalar()
 
     # Build balance
-    activos = [
+    activos: list[SaldoCuenta] = [
         {"cuenta": "1101 - Caja", "saldo": float(efectivo)},
         {"cuenta": "1102 - Bancos", "saldo": float(saldos_polizas.get("1102", ZERO))},
         {"cuenta": "1104 - Inventario materia prima", "saldo": float(inv_mp)},
         {"cuenta": "1105 - Inventario producto terminado", "saldo": float(inv_pt)},
     ]
-    nombres_cuentas = dict(db.query(CuentaContable.codigo, CuentaContable.nombre).all())
+    nombres_cuentas = {c: n for c, n in db.query(CuentaContable.codigo, CuentaContable.nombre)}
     # Add any poliza-based activo accounts not already listed
     for codigo, saldo in saldos_polizas.items():
         if codigo.startswith("1") and codigo not in ("1101", "1102", "1104", "1105") and saldo != ZERO:
             nombre = nombres_cuentas.get(codigo, codigo)
             activos.append({"cuenta": f"{codigo} - {nombre}", "saldo": float(saldo)})
 
-    pasivos = [
+    pasivos: list[SaldoCuenta] = [
         {"cuenta": "2103 - IVA por pagar", "saldo": float(iva_cobrado)},
     ]
     for codigo, saldo in saldos_polizas.items():
@@ -329,7 +341,7 @@ def balance_general(db: Session, fecha_corte: date | None = None) -> dict:
             nombre = nombres_cuentas.get(codigo, codigo)
             pasivos.append({"cuenta": f"{codigo} - {nombre}", "saldo": float(saldo)})
 
-    capital_items = []
+    capital_items: list[SaldoCuenta] = []
     for codigo, saldo in saldos_polizas.items():
         if codigo.startswith("3") and saldo != ZERO:
             nombre = nombres_cuentas.get(codigo, codigo)
@@ -484,7 +496,7 @@ def estado_resultados(db: Session, fecha_inicio: date, fecha_fin: date) -> dict:
         and_(RegistroNomina.periodo_inicio >= fecha_inicio,
              RegistroNomina.periodo_fin <= fecha_fin)
     ).all()
-    total_nomina = sum((n.neto_a_pagar or ZERO) for n in nominas)
+    total_nomina = sum((n.neto_a_pagar or ZERO for n in nominas), ZERO)
     if total_nomina > 0:
         gastos_desglose_decimal["Nómina registrada"] = total_nomina
         total_gastos_op += total_nomina

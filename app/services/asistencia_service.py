@@ -38,7 +38,7 @@ def employee_name(employee):
 
 def import_records(db: Session, records, account, begin, end, omitted, user):
     # Uniqueness lives in the database, including concurrent requests/retries.
-    insert = pg_insert if db.bind.dialect.name == "postgresql" else sqlite_insert
+    insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     new = 0
     now = datetime.now(timezone.utc)
     for record in records:
@@ -159,7 +159,7 @@ def completed_intervals(records):
 
 def daily_summary(records):
     days = OrderedDict()
-    group_records = {}
+    group_records: dict[tuple[str, str], list[dict]] = {}
     for record in records:
         key = (record["fecha"][:10], record["numero_reloj"])
         if key not in days:

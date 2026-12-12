@@ -198,21 +198,22 @@ def validar_resultado_ocr(data: dict, avisos: list[str] | None = None) -> dict:
     warnings = list(avisos or [])
     if isinstance(data.get("advertencias"), list):
         warnings.extend(txt for value in data["advertencias"][:10] if (txt := _texto(value, 250)))
-    result = {campo: _texto(data.get(campo), limite) for campo, limite in (
+    result: dict[str, object] = {campo: _texto(data.get(campo), limite) for campo, limite in (
         ("proveedor", 150), ("folio", 100), ("moneda", 10), ("fecha", 10), ("metodo_pago", 30),
     )}
     if not result["proveedor"]:
         warnings.append("Proveedor no legible")
+    fecha_texto = result["fecha"]
     try:
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", result["fecha"] or ""):
+        if not isinstance(fecha_texto, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha_texto):
             raise ValueError
-        fecha = date.fromisoformat(result["fecha"])
+        fecha = date.fromisoformat(fecha_texto)
         if fecha > operation_today() + timedelta(days=1):
             warnings.append("La fecha leida es futura; verifica la fecha de emision")
     except ValueError:
         result["fecha"] = None
         warnings.append("Fecha no legible o invalida")
-    result["moneda"] = (result["moneda"] or "").upper() or None
+    result["moneda"] = str(result["moneda"] or "").upper() or None
     if result["moneda"] != "MXN":
         warnings.append("Moneda no confirmada en MXN; revisa el importe antes de registrarlo")
     if result["metodo_pago"] not in {"efectivo", "transferencia", "bbva", "clip", "tarjeta", "credito", "debito", "mixto"}:
@@ -263,9 +264,10 @@ def validar_resultado_ocr(data: dict, avisos: list[str] | None = None) -> dict:
         cuadre = "coincide" if any(abs(suma - value) <= Decimal("0.05") for value in comparables) else "diferencia"
         if cuadre == "diferencia":
             warnings.append("La suma de partidas no coincide con los totales; revisa impuestos, descuentos o partidas faltantes")
-    if all(numeros[campo] is not None for campo in ("subtotal", "iva", "ieps", "total")):
-        calculado = numeros["subtotal"] + numeros["iva"] + numeros["ieps"] - (numeros["descuento"] or 0)
-        if abs(calculado - numeros["total"]) > Decimal("0.05"):
+    subtotal, iva, ieps, total = (numeros[campo] for campo in ("subtotal", "iva", "ieps", "total"))
+    if subtotal is not None and iva is not None and ieps is not None and total is not None:
+        calculado = subtotal + iva + ieps - (numeros["descuento"] or 0)
+        if abs(calculado - total) > Decimal("0.05"):
             warnings.append("El desglose de subtotal, impuestos y descuento no coincide con el total")
             cuadre = "diferencia"
     result.update(advertencias=list(dict.fromkeys(warnings)), cuadre=cuadre, requiere_revision=True)

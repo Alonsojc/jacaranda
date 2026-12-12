@@ -9,13 +9,17 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
 from app.core.database import get_db
-from app.core.dependencies import require_admin_or_override, require_permission, require_role
+from app.core.dependencies import (
+    disabled_modules, get_current_user, require_admin_or_override, require_permission, require_role,
+)
 from app.models.usuario import RolUsuario, Usuario
 from app.models.venta import CorteCaja, MetodoPago
 from app.models.gasto_fijo import GastoFijo
 from app.services.auditoria_service import registrar_evento
+from app.schemas.inventario import ProductoCatalogo
+from app.services.inventario_service import listar_productos
 from app.schemas.venta import (
-    VentaCreate, VentaResponse, TicketResponse, CorteCajaCreate, CorteCajaResponse,
+    VentaCreate, VentaResponse, CorteCajaCreate, CorteCajaResponse,
     CorteCajaResumen, CorteCajaUpdate, CorteCajaAccion,
     VentaEdicion,
     CorteCajaVista, HistorialVentasResponse,
@@ -48,6 +52,24 @@ class GastoFijoResponse(BaseModel):
 
 class MotivoCriticoRequest(BaseModel):
     motivo: str
+
+
+@router.get("/catalogo", response_model_exclude_none=True)
+def catalogo_venta(
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+) -> list[ProductoCatalogo]:
+    permisos = user.permisos_modulos
+    activos = {m for m in ("pos", "cafeteria", "ped") if permisos.get(m) in ("ver", "editar")} - disabled_modules()
+    if not activos:
+        raise HTTPException(status_code=403, detail="Sin acceso al catálogo de venta")
+    productos = [ProductoCatalogo.model_validate(p) for p in listar_productos(db, limit=None)]
+    for producto in productos:
+        if "pos" not in activos:
+            producto.precio_uber_eats = producto.precio_cdmx = None
+        if "cafeteria" not in activos:
+            producto.precio_cafeteria = None
+    return productos
 
 
 @router.post("/ventas", response_model=VentaResponse, status_code=201)
@@ -217,6 +239,8 @@ def realizar_corte(
         )
     try:
         return svc.realizar_corte_caja(db, data, user.id)
+    except svc.TurnoCambiado as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

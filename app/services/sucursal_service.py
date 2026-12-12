@@ -5,6 +5,7 @@ Sucursales, inventario por sucursal, traspasos entre sucursales.
 
 from datetime import datetime, timezone, date
 from decimal import Decimal
+from typing import NotRequired, TypedDict
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import and_, func
 
@@ -427,15 +428,27 @@ def reporte_comparativo(db: Session) -> list[dict]:
     return resultado
 
 
+class ResumenSucursal(TypedDict):
+    sucursal_id: int
+    nombre: str
+    codigo: str
+    es_matriz: bool
+    valor_inventario: float
+    total_productos: int
+    productos_bajo_minimo: int
+    traspasos_recibidos_mes: int
+    traspasos_enviados_mes: int
+    participacion_inventario_pct: NotRequired[float]
+
+
 def reporte_financiero_consolidado(db: Session) -> dict:
     """Reporte financiero consolidado: inventario por sucursal + traspasos."""
-    from datetime import timedelta
 
     sucursales = db.query(Sucursal).filter(Sucursal.activo.is_(True)).all()
     hoy = operation_today()
     inicio_mes = date(hoy.year, hoy.month, 1)
 
-    resultados_sucursal = []
+    resultados_sucursal: list[ResumenSucursal] = []
     total_valor_inventario = Decimal("0")
 
     for sucursal in sucursales:

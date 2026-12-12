@@ -12,7 +12,14 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 import enum
 
+from typing import TYPE_CHECKING
+
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.inventario import LoteIngrediente, Producto
+    from app.models.receta import OrdenProduccion
+    from app.models.usuario import Usuario
 
 
 # --- Enums ---

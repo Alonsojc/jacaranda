@@ -6,6 +6,7 @@ from decimal import Decimal
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.database import bloquear_transaccion
 from app.core.time_utils import operation_datetime, operation_today
 from app.models.egreso import Egreso
 from app.models.resguardo import ResguardoControl
@@ -16,12 +17,7 @@ ZERO = Decimal("0.00")
 
 def bloquear_resguardo(db: Session) -> ResguardoControl | None:
     # Lock before any cut/day/expense row, including the first initialization.
-    connection = db.connection()
-    if connection.dialect.name == "postgresql":
-        db.execute(func.pg_advisory_xact_lock(674322, 1).select())
-    elif connection.dialect.name == "sqlite":
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
+    bloquear_transaccion(db, 674322, 1)
     return db.query(ResguardoControl).filter_by(id=1).populate_existing().with_for_update().first()
 
 
@@ -87,7 +83,7 @@ def resumen_resguardo(db: Session) -> dict:
         "fecha_egreso": e.fecha.isoformat(), "concepto": e.concepto,
         "monto": float(e.monto), "proveedor": e.proveedor,
     } for e in egresos]
-    movimientos.sort(key=lambda m: m["fecha"], reverse=True)
+    movimientos.sort(key=lambda m: str(m["fecha"]), reverse=True)
     return {
         "configurado": True, "iniciado_en": operation_datetime(control.iniciado_en).isoformat(),
         "saldo_inicial": float(control.saldo_inicial), "entradas": float(entradas),

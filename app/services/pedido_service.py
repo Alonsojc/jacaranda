@@ -413,9 +413,9 @@ def bandeja_pedidos(db: Session, estado=None, buscar="", pagina=1, limite=25) ->
         Pedido.fecha_entrega.asc(), Pedido.id.asc(),
     ).offset((pagina - 1) * limite).limit(limite).all()
     hoy = operation_today()
-    por_dia = dict(activos.filter(
+    por_dia = {fecha: cantidad for fecha, cantidad in activos.filter(
         Pedido.fecha_entrega >= hoy, Pedido.fecha_entrega <= hoy + timedelta(days=6),
-    ).with_entities(Pedido.fecha_entrega, func.count(Pedido.id)).group_by(Pedido.fecha_entrega).all())
+    ).with_entities(Pedido.fecha_entrega, func.count(Pedido.id)).group_by(Pedido.fecha_entrega).all()}
     return {"items": items, "total": total, "pagina": pagina, "limite": limite,
             "activos": total if not estado and not texto else activos.count(),
             "hoy": por_dia.get(hoy, 0), "manana": por_dia.get(hoy + timedelta(days=1), 0),

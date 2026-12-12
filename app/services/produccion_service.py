@@ -4,8 +4,8 @@ Predicción de demanda basada en historial de ventas y planificación inteligent
 """
 
 from datetime import date, datetime, timedelta
-from decimal import Decimal
 from collections import defaultdict
+from typing import TypedDict
 
 from sqlalchemy import func, and_
 from sqlalchemy.orm import Session, joinedload
@@ -17,12 +17,38 @@ from app.core.time_utils import (
 )
 from app.models.venta import Venta, DetalleVenta, EstadoVenta
 from app.models.inventario import Producto, Ingrediente
-from app.models.receta import Receta, RecetaIngrediente, OrdenProduccion, EstadoProduccion
+from app.models.receta import Receta, OrdenProduccion, EstadoProduccion
 
 
 # ─── Predicción de demanda ────────────────────────────────────────
 
-def predecir_demanda(db: Session, dias_prediccion: int = 7, semanas_historial: int = 8) -> list[dict]:
+class DemandaDiaria(TypedDict):
+    fecha: str
+    dia_semana: str
+    cantidad_estimada: float
+
+
+class Prediccion(TypedDict):
+    producto_id: int
+    producto_nombre: str
+    stock_actual: float
+    demanda_semanal_estimada: float
+    requiere_produccion: bool
+    deficit: float
+    demanda_diaria: list[DemandaDiaria]
+
+
+class Eficiencia(TypedDict):
+    producto_id: int
+    producto_nombre: str
+    producido: float
+    vendido: float
+    ratio_venta_produccion: float
+    desperdicio_estimado_pct: float
+    clasificacion: str
+
+
+def predecir_demanda(db: Session, dias_prediccion: int = 7, semanas_historial: int = 8) -> list[Prediccion]:
     """
     Predice la demanda de cada producto para los próximos N días
     basándose en el historial de ventas ponderado por recencia y día de la semana.
@@ -72,12 +98,12 @@ def predecir_demanda(db: Session, dias_prediccion: int = 7, semanas_historial: i
         ventas_por_producto[producto_id][dow].append((cantidad, peso))
 
     # Calcular predicción por producto
-    predicciones = []
+    predicciones: list[Prediccion] = []
     productos = db.query(Producto).filter(Producto.activo.is_(True)).all()
 
     for producto in productos:
         pid = producto.id
-        demanda_diaria = []
+        demanda_diaria: list[DemandaDiaria] = []
 
         for dia_offset in range(dias_prediccion):
             dia_futuro = hoy + timedelta(days=dia_offset)
@@ -132,6 +158,7 @@ def generar_plan_produccion(db: Session, dias: int = 7) -> dict:
     productos_con_deficit = [p for p in predicciones if p["requiere_produccion"]]
 
     plan_items = []
+    tiempo_total = 0
     ingredientes_totales: dict[int, dict] = {}
 
     for pred in productos_con_deficit:
@@ -191,6 +218,8 @@ def generar_plan_produccion(db: Session, dias: int = 7) -> dict:
                 }
             ingredientes_totales[ingrediente.id]["cantidad_necesaria"] += cantidad_necesaria
 
+        minutos = ((receta.tiempo_preparacion_min or 0) + (receta.tiempo_horneado_min or 0)) * lotes
+        tiempo_total += minutos
         plan_items.append({
             "producto_id": producto.id,
             "producto_nombre": producto.nombre,
@@ -198,9 +227,7 @@ def generar_plan_produccion(db: Session, dias: int = 7) -> dict:
             "receta": receta.nombre,
             "receta_id": receta.id,
             "lotes_necesarios": lotes,
-            "tiempo_estimado_min": (
-                (receta.tiempo_preparacion_min or 0) + (receta.tiempo_horneado_min or 0)
-            ) * lotes,
+            "tiempo_estimado_min": minutos,
             "ingredientes": ingredientes_receta,
         })
 
@@ -216,9 +243,6 @@ def generar_plan_produccion(db: Session, dias: int = 7) -> dict:
 
     # Ordenar ingredientes que requieren compra primero
     resumen_ingredientes.sort(key=lambda x: x["deficit"], reverse=True)
-
-    # Tiempo total estimado
-    tiempo_total = sum(item.get("tiempo_estimado_min", 0) for item in plan_items)
 
     hoy = operation_today()
     return {
@@ -284,7 +308,7 @@ def analisis_eficiencia(db: Session, dias: int = 30) -> dict:
     ventas_por_producto = {v.producto_id: float(v.cantidad) for v in ventas}
 
     # Comparar producción vs ventas
-    analisis_productos = []
+    analisis_productos: list[Eficiencia] = []
     for pid, producido in produccion_por_producto.items():
         vendido = ventas_por_producto.get(pid, 0)
         producto = db.query(Producto).filter(Producto.id == pid).first()

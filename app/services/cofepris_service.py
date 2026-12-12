@@ -5,7 +5,7 @@ NOM-051: Etiquetado de productos empacados.
 """
 
 from decimal import Decimal
-from datetime import date, timedelta
+from datetime import timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import and_
 
@@ -23,7 +23,6 @@ from app.utils.nom051_helpers import (
     calcular_sellos_advertencia, calcular_leyendas_precautorias,
     generar_informacion_nutrimental,
 )
-from app.core.config import settings
 
 
 # Rangos de temperatura por área (NOM-251)
@@ -247,9 +246,8 @@ def generar_etiquetado_nom051(db: Session, producto_id: int) -> dict:
     )
 
     info_nutrimental = {}
-    if all([producto.peso_neto_g, producto.calorias_por_100g,
-            producto.azucar_g_por_100g, producto.grasa_saturada_g_por_100g,
-            producto.sodio_mg_por_100g]):
+    if (producto.peso_neto_g and producto.calorias_por_100g and producto.azucar_g_por_100g
+            and producto.grasa_saturada_g_por_100g and producto.sodio_mg_por_100g):
         info_nutrimental = generar_informacion_nutrimental(
             peso_neto_g=producto.peso_neto_g,
             calorias_por_100g=producto.calorias_por_100g,

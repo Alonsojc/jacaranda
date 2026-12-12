@@ -1,6 +1,10 @@
 """Helpers para separar forma SAT y canal operativo de pago."""
 
-from app.models.venta import MetodoPago, TerminalPago
+from collections.abc import Iterable
+from decimal import Decimal
+from typing import Literal, TypedDict, assert_never
+
+from app.models.venta import MetodoPago, TerminalPago, Venta
 
 
 SAT_FORMA_PAGO = {
@@ -13,7 +17,8 @@ SAT_FORMA_PAGO = {
     MetodoPago.POR_DEFINIR: "99 - Por definir",
 }
 
-CANAL_PAGO_LABELS = {
+CanalPago = Literal["efectivo", "transferencia", "tarjeta", "clip", "bbva", "otro"]
+CANAL_PAGO_LABELS: dict[CanalPago, str] = {
     "efectivo": "Efectivo",
     "clip": "CLIP",
     "bbva": "BBVA",
@@ -42,27 +47,34 @@ def validar_metodo_terminal(metodo: MetodoPago, terminal: TerminalPago | None) -
         MetodoPago.TARJETA_DEBITO,
     ):
         raise ValueError("CLIP/BBVA deben registrarse como tarjeta SAT 04 o 28")
-    if metodo == MetodoPago.TRANSFERENCIA and terminal in (TerminalPago.CLIP, TerminalPago.BBVA):
-        raise ValueError("Transferencia SAT 03 no debe usarse para pagos con terminal")
 
 
-def canal_pago(metodo: MetodoPago, terminal: TerminalPago | None = None) -> str:
+def canal_pago(metodo: MetodoPago, terminal: TerminalPago | None = None) -> CanalPago:
     metodo = normalizar_metodo_terminal(metodo, terminal)
-    if metodo == MetodoPago.EFECTIVO:
-        return "efectivo"
-    if metodo == MetodoPago.TRANSFERENCIA:
-        return "transferencia"
-    if terminal == TerminalPago.CLIP:
-        return "clip"
-    if terminal == TerminalPago.BBVA:
-        return "bbva"
-    if metodo in (MetodoPago.TARJETA_CREDITO, MetodoPago.TARJETA_DEBITO):
-        return "tarjeta"
-    return "otro"
+    match metodo:
+        case MetodoPago.EFECTIVO:
+            return "efectivo"
+        case MetodoPago.TRANSFERENCIA:
+            return "transferencia"
+        case MetodoPago.TARJETA_CREDITO | MetodoPago.TARJETA_DEBITO:
+            canal: CanalPago = "tarjeta"
+        case MetodoPago.CHEQUE | MetodoPago.VALES_DESPENSA | MetodoPago.POR_DEFINIR:
+            canal = "otro"
+        case _:
+            assert_never(metodo)
+    match terminal:
+        case TerminalPago.CLIP:
+            return "clip"
+        case TerminalPago.BBVA:
+            return "bbva"
+        case TerminalPago.EFECTIVO | None:
+            return canal
+        case _:
+            assert_never(terminal)
 
 
 def etiqueta_canal_pago(metodo: MetodoPago, terminal: TerminalPago | None = None) -> str:
-    return CANAL_PAGO_LABELS.get(canal_pago(metodo, terminal), "Otro")
+    return CANAL_PAGO_LABELS[canal_pago(metodo, terminal)]
 
 
 def proveedor_por_terminal(terminal: TerminalPago | None) -> str | None:
@@ -75,3 +87,28 @@ def proveedor_por_terminal(terminal: TerminalPago | None) -> str | None:
 
 def descripcion_sat(metodo: MetodoPago) -> str:
     return SAT_FORMA_PAGO.get(metodo, metodo.value)
+
+
+class ResumenPago(TypedDict):
+    label: str
+    cantidad: int
+    total: Decimal
+
+
+def resumir_pagos(ventas: Iterable[Venta]) -> dict[CanalPago, ResumenPago]:
+    """Cuenta pagos por canal. Un ticket dividido puede aportar varios pagos."""
+    resumen: dict[CanalPago, ResumenPago] = {}
+
+    def sumar(canal: CanalPago, monto: Decimal) -> None:
+        if canal not in resumen:
+            resumen[canal] = ResumenPago(label=CANAL_PAGO_LABELS[canal], cantidad=0, total=Decimal(0))
+        resumen[canal]["cantidad"] += 1
+        resumen[canal]["total"] += monto
+
+    for venta in ventas:
+        if venta.pagos:
+            for pago in venta.pagos:
+                sumar(canal_pago(pago.metodo_pago, pago.terminal), pago.monto)
+        else:
+            sumar(canal_pago(venta.metodo_pago, venta.terminal), venta.total)
+    return resumen
