@@ -4,16 +4,14 @@ Tickets, reportes de ventas, corte de caja, reportes fiscales.
 """
 
 import io
-from datetime import date
-from decimal import Decimal
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import letter, A4
+from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm, cm
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable,
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Flowable,
 )
 
 from app.core.config import settings
@@ -75,7 +73,7 @@ def generar_ticket_pdf(ticket_data: dict) -> io.BytesIO:
     styles.add(ParagraphStyle("Small", parent=styles["Normal"], fontSize=7))
     styles.add(ParagraphStyle("SmallBold", parent=styles["Normal"], fontSize=7, fontName="Helvetica-Bold"))
 
-    story = []
+    story: list[Flowable] = []
     # Header
     story.append(Paragraph(f"<b>{settings.RAZON_SOCIAL}</b>", ParagraphStyle(
         "TktTitle", parent=styles["Normal"], alignment=1, fontSize=10, fontName="Helvetica-Bold")))
@@ -138,7 +136,7 @@ def generar_reporte_ventas_pdf(reporte: dict) -> io.BytesIO:
                             leftMargin=2*cm, rightMargin=2*cm,
                             topMargin=2*cm, bottomMargin=2*cm)
     styles = getSampleStyleSheet()
-    story = []
+    story: list[Flowable] = []
 
     periodo = reporte.get("periodo", {})
     resumen = reporte.get("resumen", {})
@@ -226,7 +224,7 @@ def generar_corte_caja_pdf(corte: dict) -> io.BytesIO:
                             leftMargin=2*cm, rightMargin=2*cm,
                             topMargin=2*cm, bottomMargin=2*cm)
     styles = getSampleStyleSheet()
-    story = []
+    story: list[Flowable] = []
 
     _header(story, styles, "Corte de Caja",
             f"Fecha: {corte.get('fecha', '')}")
@@ -287,7 +285,7 @@ def generar_reporte_iva_pdf(iva: dict) -> io.BytesIO:
                             leftMargin=2*cm, rightMargin=2*cm,
                             topMargin=2*cm, bottomMargin=2*cm)
     styles = getSampleStyleSheet()
-    story = []
+    story: list[Flowable] = []
 
     _header(story, styles, "Reporte de IVA Mensual",
             f"Periodo: {iva.get('periodo', '')}")
@@ -345,7 +343,7 @@ def generar_reporte_isr_pdf(isr: dict) -> io.BytesIO:
                             leftMargin=2*cm, rightMargin=2*cm,
                             topMargin=2*cm, bottomMargin=2*cm)
     styles = getSampleStyleSheet()
-    story = []
+    story: list[Flowable] = []
 
     _header(story, styles, "ISR Provisional — Persona Moral",
             f"Periodo: {isr.get('periodo', '')}")

@@ -132,7 +132,7 @@ def calendario(db, desde: date, hasta: date, cuenta: str):
                 tipo, horas, modalidad, nota = puntual.tipo, puntual.horas, puntual.modalidad, puntual.nota
             else:
                 horas = vigente.dias.get(str(dia.weekday())) if vigente else None
-                if horas is not None:
+                if vigente is not None and horas is not None:
                     tipo, modalidad, nota = "semanal", vigente.modalidad, vigente.nota
                 elif registros:
                     tipo, modalidad, nota = "sin_turno", "sucursal", ""

@@ -15,7 +15,7 @@ import urllib.request
 import urllib.error
 from urllib.parse import quote, urlencode
 from base64 import b64encode
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 
 from app.core.config import settings
@@ -188,7 +188,7 @@ def enviar_cobro_pinpad(
     La venta queda pendiente en Jacaranda hasta que el webhook de Clip confirme
     el pago aprobado.
     """
-    serial = (serial_number_pos or getattr(settings, "CLIP_PINPAD_SERIAL_NUMBER", "")).strip()
+    serial = (serial_number_pos or settings.CLIP_PINPAD_SERIAL_NUMBER or "").strip()
     if _pinpad_mock_enabled(serial):
         return _mock_pinpad_response(monto, referencia, serial)
     _validate_live_pinpad_configuration(serial)

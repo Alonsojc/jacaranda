@@ -344,17 +344,12 @@ def ensure_runtime_schema(engine: Engine) -> None:
             # repair is to recreate it before the app starts accepting orders.
             conn.execute(text("DROP TABLE detalles_pedido"))
 
-    ConektaWebhookEvent.__table__.create(bind=engine, checkfirst=True)
-    ClipWebhookEvent.__table__.create(bind=engine, checkfirst=True)
-    CafeteriaVenta.__table__.create(bind=engine, checkfirst=True)
-    DetalleCafeteriaVenta.__table__.create(bind=engine, checkfirst=True)
-    PagoCafeteriaVenta.__table__.create(bind=engine, checkfirst=True)
-    DetallePedido.__table__.create(bind=engine, checkfirst=True)
-    RecepcionOrdenCompra.__table__.create(bind=engine, checkfirst=True)
-    WhatsAppWebhookEvent.__table__.create(bind=engine, checkfirst=True)
-    FCMToken.__table__.create(bind=engine, checkfirst=True)
-    LealtadConfiguracion.__table__.create(bind=engine, checkfirst=True)
-    ResguardoControl.__table__.create(bind=engine, checkfirst=True)
+    for model in (
+        ConektaWebhookEvent, ClipWebhookEvent, CafeteriaVenta, DetalleCafeteriaVenta,
+        PagoCafeteriaVenta, DetallePedido, RecepcionOrdenCompra, WhatsAppWebhookEvent,
+        FCMToken, LealtadConfiguracion, ResguardoControl,
+    ):
+        model.metadata.tables[model.__tablename__].create(bind=engine, checkfirst=True)
     with engine.begin() as conn:
         inspector = inspect(conn)
         if "egresos" in inspector.get_table_names():

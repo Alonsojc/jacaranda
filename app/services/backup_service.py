@@ -195,6 +195,7 @@ def _dump_postgres(pending: Path, timeout: int) -> None:
     cmd = ["pg_dump", *_postgres_cmd_base(parsed), "--no-password", "--lock-wait-timeout=5s"]
     deadline = monotonic() + timeout
     process = subprocess.Popen(cmd, env=_postgres_env(parsed), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    assert process.stdout is not None  # subprocess.PIPE
     try:
         with selectors.DefaultSelector() as selector, pending.open("wb", buffering=0) as target:
             selector.register(process.stdout, selectors.EVENT_READ)
@@ -275,9 +276,9 @@ def _crear_copia(nombre: str | None = None) -> dict:
                     raise RuntimeError("El respaldo excedio el tiempo permitido; no se borraron copias anteriores")
                 _check_backup_capacity()
 
-            with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True)) as source, \
+            with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True)) as original, \
                     closing(sqlite3.connect(pending)) as target:
-                source.backup(target, pages=256, progress=progress)
+                original.backup(target, pages=256, progress=progress)
                 if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise RuntimeError("La copia SQLite no paso la verificacion de integridad")
         else:

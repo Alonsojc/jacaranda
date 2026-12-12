@@ -9,7 +9,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from typing import TYPE_CHECKING
+
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.inventario import Producto
 from app.models.venta import MetodoPago, TerminalPago
 
 

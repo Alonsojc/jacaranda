@@ -52,7 +52,8 @@ def validar_tabla_gastos(data, avisos=None):
             return {"error": "La tabla contiene filas sin identificar", "codigo": "respuesta_invalida"}
         original = {k: imp.texto(raw.get(k))[:200] for k in imp.OBLIGATORIOS}
         omitida = raw.get("es_total") is True
-        errores, datos = [], {}
+        errores: list[str] = []
+        datos: dict[str, str | None] = {}
         if not omitida:
             if raw.get("legible") is not True:
                 errores.append("Fila cortada, tapada o dudosa; no se importara")

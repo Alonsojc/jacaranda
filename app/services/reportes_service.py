@@ -5,6 +5,7 @@ Genera reportes de IVA, ISR, ventas y estado financiero.
 
 from decimal import Decimal
 from datetime import date, timedelta
+from typing import TypedDict
 import calendar
 from sqlalchemy.orm import Session, joinedload, load_only
 from sqlalchemy import func, and_, case
@@ -16,11 +17,13 @@ from app.core.time_utils import (
 )
 from app.models.venta import Venta, DetalleVenta, EstadoVenta, PagoVenta
 from app.models.cliente import Cliente
-from app.models.empleado import RegistroNomina
-from app.models.inventario import MovimientoInventario, TipoMovimiento, Ingrediente
+from app.models.empleado import Empleado, RegistroNomina
+from app.models.gasto_fijo import GastoFijo
+from app.models.inventario import MovimientoInventario, TipoMovimiento, Ingrediente, Producto
 from app.models.egreso import Egreso
 from app.schemas.venta import CanalVenta
-from app.services.pago_metodos import CANAL_PAGO_LABELS, canal_pago
+from app.services.inventario_service import ingredientes_por_caducar
+from app.services.pago_metodos import resumir_pagos
 
 
 ETIQUETAS_CANAL_VENTA = {"mostrador": "Mostrador", "uber_eats": "Uber Eats", "cdmx": "México (CDMX)"}
@@ -129,6 +132,11 @@ def clientes_ventas_periodo(db: Session, fecha_inicio: date, fecha_fin: date) ->
     return [{"id": cliente.id, "nombre": cliente.nombre} for cliente in clientes]
 
 
+class Acumulado(TypedDict):
+    cantidad: int
+    total: Decimal
+
+
 def reporte_ventas_periodo(
     db: Session,
     fecha_inicio: date,
@@ -167,34 +175,11 @@ def reporte_ventas_periodo(
     total_iva_16 = sum(v.iva_16 for v in ventas)
     total_descuentos = sum(v.descuento for v in ventas)
 
-    # Desglose por canal operativo de pago, separado de la forma SAT.
-    por_metodo = {}
-    for v in ventas:
-        if v.pagos:
-            for pago in v.pagos:
-                metodo = canal_pago(pago.metodo_pago, pago.terminal)
-                if metodo not in por_metodo:
-                    por_metodo[metodo] = {
-                        "label": CANAL_PAGO_LABELS.get(metodo, "Otro"),
-                        "cantidad": 0,
-                        "total": Decimal("0"),
-                    }
-                por_metodo[metodo]["cantidad"] += 1
-                por_metodo[metodo]["total"] += pago.monto
-            continue
-        metodo = canal_pago(v.metodo_pago, v.terminal)
-        if metodo not in por_metodo:
-            por_metodo[metodo] = {
-                "label": CANAL_PAGO_LABELS.get(metodo, "Otro"),
-                "cantidad": 0,
-                "total": Decimal("0"),
-            }
-        por_metodo[metodo]["cantidad"] += 1
-        por_metodo[metodo]["total"] += v.total
+    por_metodo = resumir_pagos(ventas)
 
     # Desgloses por día operativo y por canal de venta.
-    por_dia = {}
-    por_canal = {}
+    por_dia: dict[str, Acumulado] = {}
+    por_canal: dict[str, Acumulado] = {}
     for v in ventas:
         dia = _fecha_hora_operacion(v.fecha).date().isoformat()
         for grupo, clave in ((por_dia, dia), (por_canal, v.canal)):
@@ -219,7 +204,7 @@ def reporte_ventas_periodo(
         "periodo": {"inicio": fecha_inicio.isoformat(), "fin": fecha_fin.isoformat()},
         "filtros": {
             "canal": canal,
-            "canal_nombre": ETIQUETAS_CANAL_VENTA.get(canal),
+            "canal_nombre": ETIQUETAS_CANAL_VENTA.get(canal) if canal else None,
             "cliente_id": cliente_id,
             "cliente_nombre": nombre_cliente,
         },
@@ -265,9 +250,9 @@ def reporte_egresos_periodo(db: Session, fecha_inicio: date, fecha_fin: date) ->
     ).order_by(Egreso.fecha.desc(), Egreso.id.desc()).all()
 
     total = Decimal("0")
-    por_categoria = {}
-    por_metodo = {}
-    por_dia = {}
+    por_categoria: dict[str, Acumulado] = {}
+    por_metodo: dict[str, Acumulado] = {}
+    por_dia: dict[str, Acumulado] = {}
     detalle = []
     for egreso in egresos:
         monto = egreso.monto
@@ -395,7 +380,6 @@ def reporte_isr_provisional(db: Session, mes: int, anio: int) -> dict:
     fin_dt, _ = operation_period_bounds(fecha_fin, fecha_fin)
 
     # Ingresos nominales acumulados (sin IVA)
-    from app.models.inventario import Producto
     ventas = db.query(Venta).filter(
         and_(
             Venta.fecha >= inicio_dt,
@@ -426,7 +410,6 @@ def reporte_isr_provisional(db: Session, mes: int, anio: int) -> dict:
     ).scalar() or Decimal("0")
 
     # Gastos fijos prorrateados al periodo
-    from app.models.gasto_fijo import GastoFijo
     gastos_fijos = db.query(GastoFijo).filter(GastoFijo.activo.is_(True)).all()
     total_gastos_fijos = Decimal("0")
     for g in gastos_fijos:
@@ -487,7 +470,6 @@ def reporte_productos_mas_vendidos(
     db: Session, fecha_inicio: date, fecha_fin: date, limit: int = 20,
 ) -> list[dict]:
     """Top productos más vendidos en un periodo."""
-    from app.models.inventario import Producto
 
     inicio, fin = operation_period_bounds(fecha_inicio, fecha_fin)
 
@@ -577,9 +559,8 @@ def dashboard_resumen(db: Session) -> dict:
 
 def reporte_margenes_producto(db: Session) -> list[dict]:
     """Margen de ganancia por producto (precio venta - costo producción)."""
-    from app.models.inventario import Producto
     productos = db.query(Producto).filter(Producto.activo.is_(True)).all()
-    result = []
+    result: list[dict] = []
     for p in productos:
         precio = float(p.precio_unitario)
         costo = float(p.costo_produccion)
@@ -600,7 +581,6 @@ def reporte_margenes_producto(db: Session) -> list[dict]:
 
 def reporte_ventas_por_dia(db: Session, dias: int = 30) -> list[dict]:
     """Ventas diarias de los últimos N días."""
-    from datetime import timedelta
     hoy = _hoy_operacion()
     inicio = hoy - timedelta(days=dias - 1)
     inicio_dt, fin_dt = operation_period_bounds(inicio, hoy)
@@ -615,7 +595,7 @@ def reporte_ventas_por_dia(db: Session, dias: int = 30) -> list[dict]:
     por_dia = {}
     for d in range(dias):
         dia = (inicio + timedelta(days=d)).isoformat()
-        por_dia[dia] = {"total": 0, "tickets": 0}
+        por_dia[dia] = {"total": 0.0, "tickets": 0}
     for v in ventas:
         dia = _fecha_hora_operacion(v.fecha).date().isoformat()
         if dia in por_dia:
@@ -628,7 +608,6 @@ def reporte_ventas_por_dia(db: Session, dias: int = 30) -> list[dict]:
 
 def pronostico_produccion(db: Session) -> list[dict]:
     """Sugiere cuánto hornear hoy basado en ventas históricas del mismo día de la semana."""
-    from datetime import timedelta
     from collections import defaultdict
     from app.models.pedido import DetallePedido, EstadoPedido, Pedido
 
@@ -676,7 +655,6 @@ def pronostico_produccion(db: Session) -> list[dict]:
         ).group_by(DetallePedido.producto_id).all()
     }
 
-    from app.models.inventario import Producto
     result = []
     for prod_id in set(ventas_por_producto.keys()) | set(reservas.keys()):
         cantidades = ventas_por_producto.get(prod_id, [])
@@ -709,23 +687,11 @@ def pronostico_produccion(db: Session) -> list[dict]:
 
 def alertas_caducidad(db: Session, dias: int = 7) -> list[dict]:
     """Ingredientes con lotes por caducar en los próximos N días."""
-    from datetime import timedelta
-    from app.models.inventario import LoteIngrediente, Ingrediente
-
     hoy = _hoy_operacion()
-    limite = hoy + timedelta(days=dias)
-
-    lotes = db.query(LoteIngrediente).filter(
-        and_(
-            LoteIngrediente.fecha_caducidad.isnot(None),
-            LoteIngrediente.fecha_caducidad <= limite,
-            LoteIngrediente.cantidad_disponible > 0,
-        )
-    ).order_by(LoteIngrediente.fecha_caducidad).all()
-
     result = []
-    for lote in lotes:
-        ing = db.query(Ingrediente).filter(Ingrediente.id == lote.ingrediente_id).first()
+    for lote in ingredientes_por_caducar(db, dias, hoy=hoy):
+        assert lote.fecha_caducidad is not None
+        ing = lote.ingrediente
         dias_restantes = (lote.fecha_caducidad - hoy).days
         result.append({
             "lote_id": lote.id,
@@ -740,19 +706,22 @@ def alertas_caducidad(db: Session, dias: int = 7) -> list[dict]:
     return result
 
 
+def _monto_mensual(gasto: GastoFijo) -> Decimal:
+    if gasto.periodicidad == "quincenal":
+        return gasto.monto * 2
+    if gasto.periodicidad == "semanal":
+        return gasto.monto * Decimal("4.33")
+    return gasto.monto
+
+
 def resumen_gastos_fijos(db: Session) -> dict:
     """Resumen de gastos fijos mensuales para cálculo de utilidad real."""
-    from app.models.gasto_fijo import GastoFijo
 
     gastos = db.query(GastoFijo).filter(GastoFijo.activo.is_(True)).all()
     total_mensual = Decimal("0")
     desglose = []
     for g in gastos:
-        monto_mensual = g.monto
-        if g.periodicidad == "quincenal":
-            monto_mensual = g.monto * 2
-        elif g.periodicidad == "semanal":
-            monto_mensual = g.monto * Decimal("4.33")
+        monto_mensual = _monto_mensual(g)
         total_mensual += monto_mensual
         desglose.append({
             "id": g.id,
@@ -817,14 +786,14 @@ def reporte_mermas(
     db: Session, dias: int = 30,
 ) -> dict:
     """Resumen de mermas en los últimos N días."""
-    from datetime import timedelta
-    from app.models.inventario import Producto
 
     limite, _ = operation_period_bounds(
         _hoy_operacion() - timedelta(days=dias), _hoy_operacion()
     )
 
-    mermas = db.query(MovimientoInventario).filter(
+    mermas = db.query(MovimientoInventario).options(
+        joinedload(MovimientoInventario.producto), joinedload(MovimientoInventario.ingrediente),
+    ).filter(
         and_(
             MovimientoInventario.tipo.in_([
                 TipoMovimiento.SALIDA_MERMA,
@@ -835,8 +804,8 @@ def reporte_mermas(
     ).order_by(MovimientoInventario.fecha.desc()).all()
 
     # Aggregate by product/ingredient
-    por_producto: dict[int, dict] = {}
-    total_unidades = 0
+    por_producto: dict[tuple[str, int], dict] = {}
+    total_unidades = 0.0
     total_costo = Decimal("0")
 
     for m in mermas:
@@ -851,12 +820,12 @@ def reporte_mermas(
             nombre = "Desconocido"
             costo_ref = Decimal("0")
             if m.producto_id:
-                prod = db.query(Producto).filter(Producto.id == m.producto_id).first()
+                prod = m.producto
                 if prod:
                     nombre = prod.nombre
                     costo_ref = prod.costo_produccion
             elif m.ingrediente_id:
-                ing = db.query(Ingrediente).filter(Ingrediente.id == m.ingrediente_id).first()
+                ing = m.ingrediente
                 if ing:
                     nombre = ing.nombre
                     costo_ref = ing.costo_unitario
@@ -957,38 +926,35 @@ def kardex_ingrediente(db: Session, ingrediente_id: int, limit: int = 100) -> di
 
 def dashboard_empleados(db: Session) -> dict:
     """Resumen de empleados: cumpleaños próximos, documentos por vencer."""
-    from datetime import timedelta
-    from app.models.empleado import Empleado
 
     hoy = _hoy_operacion()
     empleados = db.query(Empleado).filter(Empleado.activo.is_(True)).all()
 
-    cumpleanios = []
-    docs_por_vencer = []
+    # Solo fechas reales, incluido el 29 de febrero cuando corresponde.
+    proximos = (hoy + timedelta(days=i) for i in range(31))
+    calendario = {(dia.month, dia.day): dia for dia in proximos}
+    cumpleanios: list[dict] = []
+    docs_por_vencer: list[dict] = []
+    departamentos: dict[str, int] = {}
     resumen = {
         "total_activos": len(empleados),
-        "por_departamento": {},
+        "por_departamento": departamentos,
     }
 
     for emp in empleados:
         # Count by department
         dept = emp.departamento.value if emp.departamento else "otro"
-        resumen["por_departamento"][dept] = resumen["por_departamento"].get(dept, 0) + 1
+        departamentos[dept] = departamentos.get(dept, 0) + 1
 
-        # Birthdays in next 30 days
-        if emp.fecha_nacimiento:
-            cumple_este_anio = emp.fecha_nacimiento.replace(year=hoy.year)
-            if cumple_este_anio < hoy:
-                cumple_este_anio = cumple_este_anio.replace(year=hoy.year + 1)
-            dias_para = (cumple_este_anio - hoy).days
-            if dias_para <= 30:
-                edad = hoy.year - emp.fecha_nacimiento.year
-                cumpleanios.append({
-                    "nombre": f"{emp.nombre} {emp.apellido_paterno}",
-                    "fecha": cumple_este_anio.strftime("%d/%m"),
-                    "dias_para": dias_para,
-                    "edad": edad,
-                })
+        nacimiento = emp.fecha_nacimiento
+        cumple = calendario.get((nacimiento.month, nacimiento.day)) if nacimiento else None
+        if cumple and nacimiento:
+            cumpleanios.append({
+                "nombre": f"{emp.nombre} {emp.apellido_paterno}",
+                "fecha": cumple.strftime("%d/%m"),
+                "dias_para": (cumple - hoy).days,
+                "edad": cumple.year - nacimiento.year,
+            })
 
         # Health card / medical revision
         if emp.fecha_ultima_revision_medica:
@@ -1044,8 +1010,6 @@ def dashboard_empleados(db: Session) -> dict:
 
 def reporte_ventas_por_hora(db: Session, dias: int = 7) -> list[dict]:
     """Ventas agrupadas por hora del día (últimos N días)."""
-    from datetime import timedelta
-    from app.models.inventario import Producto
 
     hoy = _hoy_operacion()
     inicio, fin = operation_period_bounds(hoy - timedelta(days=dias - 1), hoy)
@@ -1074,8 +1038,6 @@ def reporte_ventas_por_hora(db: Session, dias: int = 7) -> list[dict]:
 
 def analisis_abc(db: Session, dias: int = 30) -> dict:
     """Análisis ABC (Pareto 80/20) de productos por ingresos."""
-    from datetime import timedelta
-    from app.models.inventario import Producto
 
     hoy = _hoy_operacion()
     inicio, fin = operation_period_bounds(hoy - timedelta(days=dias - 1), hoy)
@@ -1143,10 +1105,7 @@ def analisis_abc(db: Session, dias: int = 30) -> dict:
 
 def dashboard_avanzado(db: Session) -> dict:
     """Dashboard con comparativos mensuales, proyección y clientes top."""
-    from datetime import timedelta
-    from app.models.inventario import Producto
     from app.models.cliente import Cliente
-    from app.models.gasto_fijo import GastoFijo
 
     hoy = _hoy_operacion()
 
@@ -1172,7 +1131,7 @@ def dashboard_avanzado(db: Session) -> dict:
             Venta.fecha <= fin_este_mes,
             Venta.estado == EstadoVenta.COMPLETADA,
         )
-    ).first()
+    ).one()
 
     ventas_mes_ant = db.query(
         func.sum(Venta.total), func.count(Venta.id)
@@ -1182,7 +1141,7 @@ def dashboard_avanzado(db: Session) -> dict:
             Venta.fecha <= fin_anterior,
             Venta.estado == EstadoVenta.COMPLETADA,
         )
-    ).first()
+    ).one()
 
     total_este_mes = float(ventas_este_mes[0] or 0)
     tickets_este_mes = ventas_este_mes[1] or 0
@@ -1277,14 +1236,7 @@ def dashboard_avanzado(db: Session) -> dict:
     costo_ventas = costos[0] or Decimal("0")
 
     gastos_fijos = db.query(GastoFijo).filter(GastoFijo.activo.is_(True)).all()
-    total_gastos_fijos = Decimal("0")
-    for g in gastos_fijos:
-        if g.periodicidad == "quincenal":
-            total_gastos_fijos += g.monto * 2
-        elif g.periodicidad == "semanal":
-            total_gastos_fijos += g.monto * Decimal("4.33")
-        else:
-            total_gastos_fijos += g.monto
+    total_gastos_fijos = sum((_monto_mensual(g) for g in gastos_fijos), Decimal(0))
 
     utilidad_bruta = Decimal(str(total_este_mes)) - costo_ventas
     utilidad_neta = utilidad_bruta - total_gastos_fijos
@@ -1313,49 +1265,30 @@ def dashboard_avanzado(db: Session) -> dict:
 
 # ─── Punto de equilibrio ─────────────────────────────────────────
 
+def _nomina_mensual_estimada(db: Session) -> float:
+    """Presupuesto base de 30 días, sin generar ni consultar pagos de nómina."""
+    diario = db.query(func.sum(Empleado.salario_diario)).filter(Empleado.activo.is_(True)).scalar()
+    return float((diario or Decimal(0)) * 30)
+
+
 def punto_de_equilibrio(db: Session, dias: int = 30) -> dict:
     """
     Calcula punto de equilibrio (break-even) de la panadería.
     Costos fijos / (1 - costos variables / ingresos) = PE en pesos.
     """
-    from datetime import timedelta
-    from app.models.inventario import Producto
-    from app.models.gasto_fijo import GastoFijo
 
     hoy = _hoy_operacion()
-    inicio, fin = operation_period_bounds(hoy - timedelta(days=dias - 1), hoy)
-
-    # Ingresos del periodo
-    ventas = db.query(Venta).filter(
-        and_(Venta.estado == EstadoVenta.COMPLETADA,
-             Venta.fecha >= inicio, Venta.fecha <= fin)
+    ventas = _ventas_completadas_periodo(db, hoy - timedelta(days=dias - 1), hoy).options(
+        load_only(Venta.total),
+        joinedload(Venta.detalles).load_only(DetalleVenta.cantidad).joinedload(DetalleVenta.producto).load_only(Producto.costo_produccion),
     ).all()
     ingresos = sum(float(v.total or 0) for v in ventas)
-
-    # Costos variables (materia prima consumida en ventas)
-    costo_variable = 0.0
-    for v in ventas:
-        for d in v.detalles:
-            prod = db.query(Producto).filter(Producto.id == d.producto_id).first()
-            if prod and prod.costo_produccion:
-                costo_variable += float(d.cantidad * prod.costo_produccion)
-
-    # Costos fijos mensuales
-    gastos = db.query(GastoFijo).filter(GastoFijo.activo.is_(True)).all()
-    costos_fijos_mensual = 0.0
-    for g in gastos:
-        if g.periodicidad == "quincenal":
-            costos_fijos_mensual += float(g.monto) * 2
-        elif g.periodicidad == "semanal":
-            costos_fijos_mensual += float(g.monto) * 4.33
-        else:
-            costos_fijos_mensual += float(g.monto)
-
-    # Nómina mensual
-    from app.models.empleado import Empleado
-    empleados = db.query(Empleado).filter(Empleado.activo.is_(True)).all()
-    nomina_mensual = sum(float(e.salario_base or 0) for e in empleados)
-    costos_fijos_mensual += nomina_mensual
+    costo_variable = sum(
+        float(d.cantidad * d.producto.costo_produccion)
+        for v in ventas for d in v.detalles if d.producto and d.producto.costo_produccion
+    )
+    nomina_mensual = _nomina_mensual_estimada(db)
+    costos_fijos_mensual = resumen_gastos_fijos(db)["total_mensual"] + nomina_mensual
 
     # Prorrateo al periodo
     costos_fijos_periodo = costos_fijos_mensual * (dias / 30)
@@ -1401,44 +1334,23 @@ def flujo_efectivo_proyectado(db: Session, meses: int = 3) -> dict:
     """
     Proyección de flujo de efectivo a N meses basado en tendencias históricas.
     """
-    from datetime import timedelta
-    from app.models.gasto_fijo import GastoFijo
-    from app.models.empleado import Empleado
 
     hoy = _hoy_operacion()
 
-    # Calcular ingresos promedio mensuales de últimos 3 meses
+    # Retroceder al cierre anterior conserva febrero y los meses de 31 días.
     ingresos_mensuales = []
-    for i in range(3):
-        mes_fin = hoy.replace(day=1) - timedelta(days=1) if i == 0 else (hoy.replace(day=1) - timedelta(days=30 * i))
-        mes_inicio = mes_fin.replace(day=1)
-        inicio_dt, fin_dt = operation_period_bounds(mes_inicio, mes_fin)
-        total = db.query(func.coalesce(func.sum(Venta.total), 0)).filter(
-            and_(Venta.estado == EstadoVenta.COMPLETADA,
-                 Venta.fecha >= inicio_dt, Venta.fecha <= fin_dt)
-        ).scalar()
-        ingresos_mensuales.append(float(total))
+    inicio = hoy.replace(day=1)
+    for _ in range(3):
+        fin = inicio - timedelta(days=1)
+        inicio = fin.replace(day=1)
+        total = _ventas_completadas_periodo(db, inicio, fin).with_entities(func.sum(Venta.total)).scalar()
+        ingresos_mensuales.append(float(total or 0))
 
-    ingreso_promedio = sum(ingresos_mensuales) / len(ingresos_mensuales) if ingresos_mensuales else 0
-
-    # Gastos fijos mensuales
-    gastos = db.query(GastoFijo).filter(GastoFijo.activo.is_(True)).all()
-    gastos_fijos_mes = 0.0
-    desglose_gastos = {}
-    for g in gastos:
-        if g.periodicidad == "quincenal":
-            monto = float(g.monto) * 2
-        elif g.periodicidad == "semanal":
-            monto = float(g.monto) * 4.33
-        else:
-            monto = float(g.monto)
-        gastos_fijos_mes += monto
-        desglose_gastos[g.concepto] = round(monto, 2)
-
-    # Nómina
-    empleados = db.query(Empleado).filter(Empleado.activo.is_(True)).all()
-    nomina = sum(float(e.salario_base or 0) for e in empleados)
-
+    ingreso_promedio = sum(ingresos_mensuales) / 3
+    fijos = resumen_gastos_fijos(db)
+    gastos_fijos_mes = fijos["total_mensual"]
+    desglose_gastos = {g["concepto"]: g["monto_mensual"] for g in fijos["gastos"]}
+    nomina = _nomina_mensual_estimada(db)
     total_egresos = gastos_fijos_mes + nomina
 
     # Proyección
@@ -1531,7 +1443,7 @@ def analisis_estacionalidad(db: Session) -> dict:
     ]
 
     # --- Ventas promedio por mes (todos los años) ---
-    ventas_por_mes = []
+    ventas_por_mes: list[dict] = []
     for mes in range(1, 13):
         ventas_mes = [(fecha, total) for fecha, total in ventas_locales if fecha.month == mes]
         total = sum(total for _, total in ventas_mes)
@@ -1554,29 +1466,28 @@ def analisis_estacionalidad(db: Session) -> dict:
 
     # --- Fechas especiales mexicanas ---
     fechas_especiales = [
-        {"nombre": "San Valentín", "mes": 2, "dia_inicio": 10, "dia_fin": 14},
-        {"nombre": "Día de las Madres", "mes": 5, "dia_inicio": 7, "dia_fin": 10},
-        {"nombre": "Día del Padre", "mes": 6, "dia_inicio": 15, "dia_fin": 20},
-        {"nombre": "Independencia", "mes": 9, "dia_inicio": 13, "dia_fin": 16},
-        {"nombre": "Día de Muertos", "mes": 10, "dia_inicio": 28, "dia_fin": 31},
-        {"nombre": "Día de Muertos", "mes": 11, "dia_inicio": 1, "dia_fin": 2},
-        {"nombre": "Navidad", "mes": 12, "dia_inicio": 20, "dia_fin": 25},
-        {"nombre": "Año Nuevo", "mes": 12, "dia_inicio": 28, "dia_fin": 31},
+        ("San Valentín", 2, 10, 14),
+        ("Día de las Madres", 5, 7, 10),
+        ("Día del Padre", 6, 15, 20),
+        ("Independencia", 9, 13, 16),
+        ("Día de Muertos", 10, 28, 31),
+        ("Día de Muertos", 11, 1, 2),
+        ("Navidad", 12, 20, 25),
+        ("Año Nuevo", 12, 28, 31),
     ]
 
-    picos_festivos = []
-    for evento in fechas_especiales:
+    picos_festivos: list[dict] = []
+    for nombre, mes, desde, hasta in fechas_especiales:
         ventas_evento = [
             total
             for fecha, total in ventas_locales
-            if fecha.month == evento["mes"]
-            and evento["dia_inicio"] <= fecha.day <= evento["dia_fin"]
+            if fecha.month == mes and desde <= fecha.day <= hasta
         ]
         total_evento = sum(ventas_evento)
         if total_evento > 0:
             picos_festivos.append({
-                "evento": evento["nombre"],
-                "periodo": f"{evento['dia_inicio']}-{evento['dia_fin']}/{evento['mes']:02d}",
+                "evento": nombre,
+                "periodo": f"{desde}-{hasta}/{mes:02d}",
                 "ventas_totales": round(float(total_evento), 2),
                 "transacciones": len(ventas_evento),
             })
@@ -1625,85 +1536,3 @@ def analisis_estacionalidad(db: Session) -> dict:
             "promedio_anual": peor_mes["promedio_anual"],
         } if peor_mes else None,
     }
-
-
-# ─── Alertas consolidadas (notificaciones) ───────────────────────
-
-def alertas_consolidadas(db: Session) -> list[dict]:
-    """Todas las alertas activas del sistema para notificaciones."""
-    from datetime import timedelta
-    from app.models.inventario import Producto, LoteIngrediente
-    from app.models.pedido import Pedido
-
-    hoy = _hoy_operacion()
-    alertas = []
-
-    # 1. Stock bajo / agotado
-    productos = db.query(Producto).filter(
-        Producto.activo.is_(True),
-        Producto.stock_minimo > 0,
-    ).all()
-    for p in productos:
-        if p.stock_actual <= 0:
-            alertas.append({
-                "tipo": "stock_agotado",
-                "prioridad": "alta",
-                "titulo": f"Agotado: {p.nombre}",
-                "mensaje": f"{p.nombre} tiene stock 0. Reponer urgente.",
-                "icono": "🚨",
-            })
-        elif p.stock_actual <= p.stock_minimo:
-            alertas.append({
-                "tipo": "stock_bajo",
-                "prioridad": "media",
-                "titulo": f"Stock bajo: {p.nombre}",
-                "mensaje": f"{p.nombre}: {float(p.stock_actual)} pzas (mín: {float(p.stock_minimo)})",
-                "icono": "⚠️",
-            })
-
-    # 2. Lotes por caducar (7 días)
-    limite = hoy + timedelta(days=7)
-    from app.models.inventario import Ingrediente
-    lotes = db.query(LoteIngrediente).filter(
-        and_(
-            LoteIngrediente.fecha_caducidad.isnot(None),
-            LoteIngrediente.fecha_caducidad <= limite,
-            LoteIngrediente.cantidad_disponible > 0,
-        )
-    ).all()
-    for lote in lotes:
-        ing = db.query(Ingrediente).filter(Ingrediente.id == lote.ingrediente_id).first()
-        dias_rest = (lote.fecha_caducidad - hoy).days
-        vencido = dias_rest < 0
-        alertas.append({
-            "tipo": "caducidad",
-            "prioridad": "alta" if vencido else "media",
-            "titulo": f"{'Vencido' if vencido else 'Por caducar'}: {ing.nombre if ing else 'Ingrediente'}",
-            "mensaje": f"Lote {lote.numero_lote}: {'venció hace ' + str(abs(dias_rest)) if vencido else str(dias_rest) + ' días restantes'}. Cant: {float(lote.cantidad_disponible)}",
-            "icono": "🔴" if vencido else "🟡",
-        })
-
-    # 3. Pedidos pendientes para hoy/mañana
-    manana = hoy + timedelta(days=1)
-    pedidos = db.query(Pedido).filter(
-        and_(
-            Pedido.estado.notin_(["entregado", "cancelado"]),
-            Pedido.fecha_entrega.isnot(None),
-            Pedido.fecha_entrega <= manana,
-        )
-    ).all()
-    for p in pedidos:
-        es_hoy = p.fecha_entrega == hoy if p.fecha_entrega else False
-        alertas.append({
-            "tipo": "pedido",
-            "prioridad": "alta" if es_hoy else "media",
-            "titulo": f"Pedido {p.folio}: {p.cliente_nombre}",
-            "mensaje": f"Entrega {'HOY' if es_hoy else 'mañana'}" + (f" a las {p.hora_entrega}" if p.hora_entrega else "") + f". Estado: {p.estado.value}",
-            "icono": "📦",
-        })
-
-    # Sort by priority
-    prioridad_orden = {"alta": 0, "media": 1, "baja": 2}
-    alertas.sort(key=lambda x: prioridad_orden.get(x["prioridad"], 9))
-
-    return alertas

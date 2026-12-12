@@ -199,3 +199,51 @@ def test_ventas_periodo_vacio_no_divide_por_cero(db):
     assert r["resumen"]["total"] == 0
     assert r["resumen"]["ticket_promedio"] == 0
     assert r["por_dia"] == {}
+
+
+def test_flujo_proyecta_tres_meses_calendario_cerrados(db, admin_user, monkeypatch):
+    from app.services import reportes_service as reportes
+
+    monkeypatch.setattr(settings, "APP_TIMEZONE", "America/Mexico_City")
+    monkeypatch.setattr(reportes, "_hoy_operacion", lambda: date(2028, 3, 10))
+    for mes, dia, anio, total in [(12, 31, 2027, "60"), (1, 30, 2028, "90"), (2, 29, 2028, "150"), (3, 1, 2028, "999")]:
+        _venta(db, admin_user.id, f"M-{mes}", datetime(anio, mes, dia, 12, tzinfo=timezone.utc), total)
+    db.commit()
+    flujo = reportes.flujo_efectivo_proyectado(db)
+    assert flujo["ingresos_ultimos_3_meses"] == [150, 90, 60]
+    assert flujo["ingreso_promedio_mensual"] == 100
+
+
+def test_proyecciones_comparten_presupuesto_mensual_sin_generar_nomina(db):
+    from app.models.empleado import Empleado, RegistroNomina
+    from app.services import reportes_service as reportes
+
+    for i, activo in enumerate((True, False)):
+        db.add(Empleado(nombre="Prueba", apellido_paterno="Local", puesto="Caja", activo=activo,
+                        numero_empleado=str(i), curp=f"CURP{i}", rfc=f"RFC{i}", nss=f"NSS{i}",
+                        fecha_nacimiento=date(1990, 1, 1), fecha_ingreso=date(2026, 1, 1), salario_diario=100))
+    db.add_all(GastoFijo(concepto=p, periodicidad=p, monto=100) for p in ("semanal", "quincenal", "mensual"))
+    db.commit()
+    equilibrio = reportes.punto_de_equilibrio(db, dias=15)
+    flujo = reportes.flujo_efectivo_proyectado(db)
+    assert equilibrio["nomina_mensual"] == flujo["nomina_mensual"] == 3000
+    assert equilibrio["costos_fijos_mensuales"] == flujo["total_egresos_mensuales"] == 3733
+    assert equilibrio["costos_fijos_periodo"] == 1866.5
+    assert flujo["gastos_fijos_mensuales"] == reportes.resumen_gastos_fijos(db)["total_mensual"]
+    assert db.query(RegistroNomina).count() == 0
+
+
+def test_cumpleanios_solo_en_fechas_reales_de_los_proximos_30_dias(db, monkeypatch):
+    from app.models.empleado import Empleado
+    from app.services import reportes_service as reportes
+
+    for i, fecha in enumerate((date(2000, 2, 29), date(2000, 1, 1))):
+        db.add(Empleado(nombre="Prueba", apellido_paterno="Local", puesto="Caja", activo=True,
+                        numero_empleado=str(i), curp=f"CURP{i}", rfc=f"RFC{i}", nss=f"NSS{i}",
+                        fecha_nacimiento=fecha, fecha_ingreso=date(2025, 1, 1), salario_diario=100))
+    db.commit()
+    for hoy, fechas in ((date(2026, 2, 1), []), (date(2027, 12, 31), ["01/01"]), (date(2028, 2, 1), ["29/02"])):
+        monkeypatch.setattr(reportes, "_hoy_operacion", lambda fecha=hoy: fecha)
+        proximos = reportes.dashboard_empleados(db)["cumpleanios"]
+        assert [e["fecha"] for e in proximos] == fechas
+        assert all(e["edad"] == 28 for e in proximos)

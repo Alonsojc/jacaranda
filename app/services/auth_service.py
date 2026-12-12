@@ -1,9 +1,9 @@
 """Servicio de autenticación."""
 
 from fastapi import HTTPException
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.database import bloquear_transaccion
 from app.models.usuario import Usuario, RolUsuario
 from app.schemas.usuario import UsuarioCreate
 from app.core.security import (
@@ -17,12 +17,7 @@ from app.core.security import (
 
 def bloquear_gestion_usuarios(db: Session, actor: Usuario) -> None:
     """Serialize admin changes and recheck the actor after taking the lock."""
-    connection = db.connection()
-    if connection.dialect.name == "postgresql":
-        db.execute(func.pg_advisory_xact_lock(674322, 1).select())
-    elif connection.dialect.name == "sqlite":
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
+    bloquear_transaccion(db, 674322, 1)
     db.refresh(actor)
     if not actor.activo or actor.rol != RolUsuario.ADMINISTRADOR:
         raise HTTPException(status_code=403, detail="Se requiere un administrador activo")

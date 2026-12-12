@@ -5,7 +5,7 @@ Agrega métricas de todos los módulos del sistema.
 
 from datetime import date, timedelta
 from decimal import Decimal
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, load_only
 from sqlalchemy import func, and_
 
 from app.core.time_utils import (
@@ -13,10 +13,10 @@ from app.core.time_utils import (
     operation_period_bounds,
     operation_today as _hoy_operacion,
 )
-from app.models.venta import Venta, DetalleVenta, EstadoVenta
+from app.models.venta import Venta, DetalleVenta, EstadoVenta, PagoVenta
 from app.models.inventario import Producto, Ingrediente
 from app.models.cliente import Cliente
-from app.services.pago_metodos import CANAL_PAGO_LABELS, canal_pago
+from app.services.pago_metodos import resumir_pagos
 
 
 def _rango_dia(dia: date):
@@ -280,37 +280,16 @@ def distribucion_metodos_pago(db: Session, dias: int = 30) -> list[dict]:
     hoy = _hoy_operacion()
     inicio, fin = operation_period_bounds(hoy - timedelta(days=dias - 1), hoy)
 
-    ventas = db.query(Venta).filter(
-        and_(
-            Venta.fecha >= inicio,
-            Venta.fecha <= fin,
-            Venta.estado == EstadoVenta.COMPLETADA,
-        )
+    ventas = db.query(Venta).options(
+        load_only(Venta.metodo_pago, Venta.terminal, Venta.total),
+        joinedload(Venta.pagos).load_only(PagoVenta.metodo_pago, PagoVenta.terminal, PagoVenta.monto),
+    ).filter(
+        Venta.fecha >= inicio, Venta.fecha <= fin, Venta.estado == EstadoVenta.COMPLETADA,
     ).all()
-
-    acumulado: dict[str, dict] = {}
-    for venta in ventas:
-        if venta.pagos:
-            for pago in venta.pagos:
-                canal = canal_pago(pago.metodo_pago, pago.terminal)
-                item = acumulado.setdefault(
-                    canal,
-                    {"metodo": canal, "label": CANAL_PAGO_LABELS.get(canal, "Otro"), "cantidad": 0, "total": Decimal("0")},
-                )
-                item["cantidad"] += 1
-                item["total"] += pago.monto
-            continue
-        canal = canal_pago(venta.metodo_pago, venta.terminal)
-        item = acumulado.setdefault(
-            canal,
-            {"metodo": canal, "label": CANAL_PAGO_LABELS.get(canal, "Otro"), "cantidad": 0, "total": Decimal("0")},
-        )
-        item["cantidad"] += 1
-        item["total"] += venta.total
-
+    pagos = resumir_pagos(ventas)
     return [
-        {**item, "total": _float(item["total"])}
-        for item in sorted(acumulado.values(), key=lambda row: row["total"], reverse=True)
+        {"metodo": canal, **item, "total": float(item["total"])}
+        for canal, item in sorted(pagos.items(), key=lambda par: par[1]["total"], reverse=True)
     ]
 
 

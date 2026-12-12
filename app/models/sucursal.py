@@ -6,13 +6,18 @@ Gestión de puntos de venta, inventario por sucursal, traspasos.
 from datetime import datetime, timezone
 from decimal import Decimal
 from sqlalchemy import (
-    String, Integer, DateTime, ForeignKey, Text,
+    String, DateTime, ForeignKey, Text,
     Numeric, Boolean, Enum as SAEnum,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 import enum
 
+from typing import TYPE_CHECKING
+
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.inventario import Producto
 
 
 class EstadoTraspaso(str, enum.Enum):

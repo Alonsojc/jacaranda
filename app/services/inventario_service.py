@@ -266,17 +266,14 @@ def alertas_empaques(db: Session) -> list[dict]:
     return alertas
 
 
-def ingredientes_por_caducar(db: Session, dias: int = 7) -> list[LoteIngrediente]:
-    """Lotes de ingredientes que caducan en los próximos N días."""
+def ingredientes_por_caducar(db: Session, dias: int = 7, *, hoy: date | None = None) -> list[LoteIngrediente]:
+    """Lotes con existencias, incluidos los vencidos, por fecha de caducidad."""
     from datetime import timedelta
-    fecha_limite = operation_today() + timedelta(days=dias)
-    return db.query(LoteIngrediente).filter(
-        and_(
-            LoteIngrediente.fecha_caducidad.isnot(None),
-            LoteIngrediente.fecha_caducidad <= fecha_limite,
-            LoteIngrediente.cantidad_disponible > 0,
-        )
-    ).all()
+    limite = (hoy or operation_today()) + timedelta(days=dias)
+    return db.query(LoteIngrediente).options(joinedload(LoteIngrediente.ingrediente)).filter(
+        LoteIngrediente.fecha_caducidad <= limite,
+        LoteIngrediente.cantidad_disponible > 0,
+    ).order_by(LoteIngrediente.fecha_caducidad, LoteIngrediente.id).all()
 
 
 # --- Productos ---
@@ -644,7 +641,7 @@ def actualizar_producto(db: Session, id: int, data: ProductoUpdate, usuario_id: 
 
 def listar_productos(
     db: Session, solo_activos: bool = True,
-    q: str | None = None, skip: int = 0, limit: int = 200,
+    q: str | None = None, skip: int = 0, limit: int | None = 200,
     solo_inactivos: bool = False,
 ):
     query = db.query(Producto).options(joinedload(Producto.familia))

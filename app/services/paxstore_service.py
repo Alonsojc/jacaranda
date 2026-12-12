@@ -50,9 +50,9 @@ def _require_remote_commands() -> None:
         )
 
 
-def _positive_id(value: int, field: str) -> int:
+def _positive_id(value: int | None, field: str) -> int:
     try:
-        parsed = int(value)
+        parsed = int(value) if value is not None else 0
     except (TypeError, ValueError) as exc:
         raise PAXStoreError(f"{field} debe ser un entero positivo") from exc
     if parsed <= 0:
@@ -141,7 +141,7 @@ def buscar_terminal(serial_no: str | None = None) -> dict:
     return terminales[0] if terminales else {}
 
 
-def obtener_terminal(terminal_id: int) -> dict:
+def obtener_terminal(terminal_id: int | None) -> dict:
     """
     Obtiene información detallada de una terminal:
     - Estado (Activa/Inactiva/Suspendida)

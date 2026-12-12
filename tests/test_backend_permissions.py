@@ -136,6 +136,51 @@ def test_cashier_can_use_pos_but_not_inventory_or_fiscal_reports(client, db):
     assert resp_fiscal.status_code == 403
 
 
+def test_catalogo_de_venta_respeta_los_modulos_sin_abrir_inventario(client, db):
+    user = _crear_usuario(db, RolUsuario.CAJERO, "caja-catalogo@test.com")
+    headers = _login(client, user.email)
+    producto = _crear_producto(db)
+    producto.precio_cafeteria = Decimal("15.00")
+    producto.precio_uber_eats = Decimal("25.00")
+    producto.precio_cdmx = Decimal("30.00")
+    producto.stock_actual = 2
+    _crear_producto(db, "BORRADOR").activo = False
+    db.commit()
+    url = "/api/v1/punto-de-venta/catalogo"
+    assert client.get(url).status_code == 401
+    assert client.get("/api/v1/inventario/productos", headers=headers).status_code == 403
+    respuesta = client.get(url, headers=headers)
+    assert respuesta.status_code == 200
+    item, = respuesta.json()
+    assert item["nombre"] == "Concha" and item["stock_actual"] == "2.0000"
+    assert [item[k] for k in ("precio_unitario", "precio_cafeteria", "precio_uber_eats", "precio_cdmx")] == [
+        "20.00", "15.00", "25.00", "30.00",
+    ]
+    assert not {"costo_produccion", "caja_ingrediente_id", "clave_prod_serv_sat"} & item.keys()
+    venta = client.post("/api/v1/punto-de-venta/ventas", headers=headers, json={
+        "detalles": [{"producto_id": item["id"], "cantidad": 1}],
+        "metodo_pago": "01", "monto_recibido": 20,
+    })
+    assert venta.status_code == 201, venta.text
+    assert Decimal(venta.json()["total"]) == 20
+    assert Decimal(client.get(url, headers=headers).json()[0]["stock_actual"]) == 1
+    user.permisos_modulos = {"pos": "oculto", "cafeteria": "oculto"}
+    db.commit()
+    pedidos, = client.get(url, headers=headers).json()
+    assert pedidos["precio_unitario"] == "20.00"
+    assert not any(pedidos.get(k) for k in ("precio_cafeteria", "precio_uber_eats", "precio_cdmx"))
+    user.permisos_modulos = {"pos": "oculto", "ped": "oculto"}
+    db.add_all(Producto(codigo=f"P{i}", nombre=f"Pan {i:03}", precio_unitario=20) for i in range(200))
+    db.commit()
+    cafeteria = client.get(url, headers=headers).json()
+    assert len(cafeteria) == 201 and cafeteria[-1]["nombre"] == "Pan 199"
+    assert cafeteria[0]["precio_cafeteria"] == "15.00"
+    assert {"precio_uber_eats", "precio_cdmx"}.isdisjoint(cafeteria[0])
+    user.permisos_modulos = {"pos": "oculto", "cafeteria": "oculto", "ped": "oculto"}
+    db.commit()
+    assert client.get(url, headers=headers).status_code == 403
+
+
 def test_cashier_cannot_read_cash_cut_financial_details(client, db):
     _crear_usuario(db, RolUsuario.CAJERO, "cajero-corte-finanzas@test.com")
     _crear_gasto(db)

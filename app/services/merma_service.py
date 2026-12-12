@@ -4,8 +4,8 @@ Registro, consulta, reportes y alertas de caducidad.
 """
 
 from decimal import Decimal
-from datetime import date, datetime, time, timedelta, timezone
-from sqlalchemy.orm import Session
+from datetime import date, datetime, time, timedelta
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, and_
 
 from app.models.merma import RegistroMerma, TipoMerma
@@ -13,6 +13,7 @@ from app.models.inventario import (
     Producto, Ingrediente, MovimientoInventario, LoteIngrediente,
     TipoMovimiento,
 )
+from app.services.inventario_service import ingredientes_por_caducar
 from app.services.venta_service import _hoy_operacion, _normalizar_fecha_db, _zona_operacion
 
 
@@ -316,22 +317,10 @@ def merma_vs_produccion(db: Session, dias: int = 30) -> dict:
 def alertas_caducidad(db: Session, dias: int = 7) -> list[dict]:
     """Ingredientes y lotes que caducan en los próximos N días."""
     hoy = _hoy_operacion()
-    fecha_limite = hoy + timedelta(days=dias)
-
-    lotes = db.query(LoteIngrediente).filter(
-        and_(
-            LoteIngrediente.fecha_caducidad.isnot(None),
-            LoteIngrediente.fecha_caducidad <= fecha_limite,
-            LoteIngrediente.cantidad_disponible > 0,
-        )
-    ).order_by(LoteIngrediente.fecha_caducidad.asc()).all()
-
     alertas = []
-    for lote in lotes:
-        ingrediente = db.query(Ingrediente).filter(
-            Ingrediente.id == lote.ingrediente_id
-        ).first()
-
+    for lote in ingredientes_por_caducar(db, dias, hoy=hoy):
+        assert lote.fecha_caducidad is not None
+        ingrediente = lote.ingrediente
         dias_restantes = (lote.fecha_caducidad - hoy).days
         estado = "vencido" if dias_restantes < 0 else "por_vencer"
 
@@ -390,7 +379,7 @@ def dashboard_merma(db: Session) -> dict:
     ratio = merma_vs_produccion(db, dias=30)
 
     # Top 5 productos con mayor merma en el mes
-    registros_mes = db.query(RegistroMerma).filter(
+    registros_mes = db.query(RegistroMerma).options(joinedload(RegistroMerma.producto)).filter(
         and_(
             RegistroMerma.fecha_merma >= inicio_mes,
             RegistroMerma.fecha_merma <= hoy,
@@ -401,8 +390,9 @@ def dashboard_merma(db: Session) -> dict:
     producto_merma: dict[int, dict] = {}
     for r in registros_mes:
         pid = r.producto_id
+        assert pid is not None
         if pid not in producto_merma:
-            prod = db.query(Producto).filter(Producto.id == pid).first()
+            prod = r.producto
             producto_merma[pid] = {
                 "producto_id": pid,
                 "nombre": prod.nombre if prod else "Desconocido",

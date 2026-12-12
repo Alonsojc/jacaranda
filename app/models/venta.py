@@ -12,7 +12,14 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 import enum
 
+from typing import TYPE_CHECKING
+
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.cliente import Cliente
+    from app.models.facturacion import CFDIComprobante
+    from app.models.inventario import Producto
 
 
 class MetodoPago(str, enum.Enum):

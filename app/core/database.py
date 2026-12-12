@@ -1,11 +1,11 @@
 """Configuración de base de datos SQLAlchemy (SQLite / PostgreSQL)."""
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, DeclarativeBase
+from sqlalchemy import create_engine, func
+from sqlalchemy.orm import sessionmaker, DeclarativeBase, Session
 
 from app.core.config import settings
 
-_connect_args = {}
+_connect_args: dict[str, bool | int] = {}
 _engine_options = {
     "connect_args": _connect_args,
     "echo": settings.DEBUG,
@@ -31,6 +31,17 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 class Base(DeclarativeBase):
     pass
+
+
+def bloquear_transaccion(db: Session, grupo: int, clave: int) -> None:
+    """Serializa cambios aun cuando todavía no hay una fila que bloquear."""
+    connection = db.connection()
+    if connection.dialect.name == "postgresql":
+        db.execute(func.pg_advisory_xact_lock(grupo, clave).select())
+    elif connection.dialect.name == "sqlite":
+        sqlite = connection.connection.driver_connection
+        if sqlite is not None and not sqlite.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
 
 
 def get_db():

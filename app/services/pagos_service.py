@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from app.core.config import settings
 from app.models.pago_online import PagoOnline, EstadoPago, ConektaWebhookEvent
@@ -136,6 +136,8 @@ def verificar_firma_webhook_conekta(raw_body: bytes, digest_header: str | None) 
         public_key = serialization.load_pem_public_key(
             public_key_pem.replace("\\n", "\n").encode("utf-8")
         )
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            raise ValueError("La firma requiere una clave RSA")
         public_key.verify(
             signature,
             raw_body,

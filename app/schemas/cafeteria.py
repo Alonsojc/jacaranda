@@ -136,7 +136,6 @@ class PagoCafeteriaResponse(BaseModel):
     fecha: datetime
 
     @computed_field
-    @property
     def fecha_pago(self) -> date:
         return operation_datetime(self.fecha).date()
 

@@ -1850,3 +1850,39 @@ class TestReportes:
         data = resp.json()
         assert "total_gastos" in data
         assert "desglose" in data
+
+
+def test_reintento_de_corte_no_duplica_el_retiro_ni_cierra_otro_turno(client, auth_headers):
+    base = "/api/v1/punto-de-venta/corte-caja"
+    resumen = client.get(base + "/resumen", headers=auth_headers).json()
+    datos = {
+        "turno_esperado": {"fecha": resumen["fecha"], "numero": resumen["siguiente_turno"]},
+        "fondo_inicial": "2050.50", "efectivo_real": "2050.50", "retiros": "50.50",
+        "fondo_entregado": "2000.00", "recibido_por": "Caja", "notas": "Cierre de turno",
+    }
+    assert client.post(base, json=datos, headers=auth_headers).status_code == 201
+    assert client.post(base, json=datos, headers=auth_headers).status_code == 409
+    datos["turno_esperado"] = {"fecha": "2000-01-01", "numero": 2}
+    assert client.post(base, json=datos, headers=auth_headers).status_code == 409
+    historial = client.get("/api/v1/punto-de-venta/cortes-caja", headers=auth_headers).json()
+    assert [(c["turno"], c["retiros"]) for c in historial] == [(1, "50.50")]
+    datos["turno_esperado"] = {"fecha": resumen["fecha"], "numero": 2}
+    assert client.post(base, json=datos, headers=auth_headers).status_code == 201
+
+
+def test_todos_los_metodos_tienen_canal_y_etiqueta():
+    from app.models.venta import MetodoPago as M, TerminalPago as T
+    from app.services.pago_metodos import CANAL_PAGO_LABELS, canal_pago
+
+    metodos = {
+        M.EFECTIVO: "efectivo", M.TRANSFERENCIA: "transferencia",
+        M.TARJETA_CREDITO: "tarjeta", M.TARJETA_DEBITO: "tarjeta",
+        M.CHEQUE: "otro", M.VALES_DESPENSA: "otro", M.POR_DEFINIR: "otro",
+    }
+    assert set(metodos) == set(M)
+    assert {canal_pago(m) for m in M} | {"clip", "bbva"} == set(CANAL_PAGO_LABELS)
+    for metodo, canal in metodos.items():
+        assert canal_pago(metodo) == canal_pago(metodo, T.EFECTIVO) == canal
+    for terminal in (T.CLIP, T.BBVA):
+        for metodo in (M.TARJETA_CREDITO, M.TARJETA_DEBITO, M.TRANSFERENCIA):
+            assert canal_pago(metodo, terminal) == terminal.value

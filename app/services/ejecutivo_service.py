@@ -215,8 +215,8 @@ def comparativo_periodos(db: Session, dias: int = 30) -> dict:
                 Venta.fecha <= fin_dt,
                 Venta.estado == EstadoVenta.COMPLETADA,
             )
-        ).first()
-        return {"ventas": _float(row.total), "tickets": row.cantidad if row else 0}
+        ).one()
+        return {"ventas": _float(row.total), "tickets": row.cantidad}
 
     actual = _stats(inicio_actual, fin_actual)
     anterior = _stats(inicio_anterior, fin_anterior)

@@ -5,12 +5,14 @@ Genera tickets conforme a Ley Federal de Protección al Consumidor.
 """
 
 import json
+from typing import TypedDict
 from decimal import Decimal
 from datetime import datetime, timezone, date, timedelta
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import func, and_, or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 
+from app.core.database import bloquear_transaccion
 from app.models.venta import (
     Venta, DetalleVenta, PagoVenta, CorteCaja, MetodoPago, EstadoVenta, TerminalPago
 )
@@ -22,7 +24,7 @@ from app.services.inventario_service import registrar_empaque_producto, registra
 from app.services.auditoria_service import registrar_evento
 from app.services.resguardo_service import bloquear_resguardo, validar_cambio_retiro
 from app.services.pago_metodos import (
-    canal_pago,
+    resumir_pagos,
     etiqueta_canal_pago,
     normalizar_metodo_terminal,
     proveedor_por_terminal,
@@ -67,6 +69,13 @@ def _validar_cobro_local(db: Session, data: VentaCreate) -> None:
             raise VentaRequiereRevision(
                 "El turno de este cobro ya cerro. Conserva el pendiente para conciliacion; no vuelvas a cobrar"
             )
+
+
+class PagoNormalizado(TypedDict):
+    metodo_pago: MetodoPago
+    terminal: TerminalPago
+    monto: Decimal
+    referencia: str | None
 
 
 def _terminal_por_defecto_pago(metodo: MetodoPago, terminal: TerminalPago | None) -> TerminalPago:
@@ -358,7 +367,7 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     metodo_principal = normalizar_metodo_terminal(data.metodo_pago, data.terminal)
     terminal_principal = data.terminal
     estado_venta = EstadoVenta.COMPLETADA
-    pagos_normalizados: list[dict] = []
+    pagos_normalizados: list[PagoNormalizado] = []
 
     if data.pago_integrado:
         if data.pagos:
@@ -367,7 +376,6 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
             raise ValueError("Por ahora el cobro integrado solo está disponible para CLIP")
         if data.puntos_canjeados or data.canjear_recompensa_lealtad:
             raise ValueError("El canje de lealtad requiere cerrar la venta en caja")
-        metodo_principal = normalizar_metodo_terminal(data.metodo_pago, data.terminal)
         validar_metodo_terminal(metodo_principal, data.terminal)
         monto_recibido = total
         cambio = Decimal("0")
@@ -383,7 +391,7 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
                 "monto": pago_data.monto,
                 "referencia": pago_data.referencia,
             })
-        suma_pagos = sum(p["monto"] for p in pagos_normalizados)
+        suma_pagos = sum((p["monto"] for p in pagos_normalizados), Decimal(0))
         if suma_pagos < total:
             raise ValueError(
                 f"Suma de pagos ({suma_pagos}) menor al total ({total})"
@@ -404,15 +412,10 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
                 pago["monto"] -= devuelto
                 cambio_pendiente -= devuelto
         pagos_normalizados = [p for p in pagos_normalizados if p["monto"] > 0]
-        # Primary method = largest payment
-        pago_principal = max(pagos_normalizados, key=lambda p: p["monto"], default={
-            "metodo_pago": MetodoPago.EFECTIVO, "terminal": TerminalPago.EFECTIVO,
-        })
-        metodo_principal = pago_principal["metodo_pago"]
-        terminal_principal = pago_principal["terminal"]
+        principal = max(pagos_normalizados, key=lambda p: p["monto"], default=None)
+        metodo_principal = principal["metodo_pago"] if principal else MetodoPago.EFECTIVO
+        terminal_principal = principal["terminal"] if principal else TerminalPago.EFECTIVO
     else:
-        metodo_principal = normalizar_metodo_terminal(data.metodo_pago, data.terminal)
-        terminal_principal = data.terminal
         validar_metodo_terminal(metodo_principal, data.terminal)
         # Single payment
         if metodo_principal == MetodoPago.EFECTIVO:
@@ -540,17 +543,11 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     # Agregar pagos (split payment records). Los pagos integrados se agregan al
     # confirmarse por webhook para que no entren al corte antes de tiempo.
     if pagos_normalizados:
-        for pago_data in pagos_normalizados:
-            pago = PagoVenta(
-                venta_id=venta.id,
-                metodo_pago=pago_data["metodo_pago"],
-                terminal=pago_data["terminal"],
-                proveedor=proveedor_por_terminal(pago_data["terminal"]),
-                estado="pagado",
-                monto=pago_data["monto"],
-                referencia=pago_data["referencia"],
-            )
-            db.add(pago)
+        for parte in pagos_normalizados:
+            db.add(PagoVenta(
+                venta_id=venta.id, proveedor=proveedor_por_terminal(parte["terminal"]),
+                estado="pagado", **parte,
+            ))
     else:
         referencia_pago = data.referencia_pago.strip() if data.referencia_pago else ""
         if referencia_pago and not data.pago_integrado:
@@ -570,7 +567,7 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
         mov = MovimientoCreate(
             tipo=TipoMovimiento.SALIDA_VENTA,
             producto_id=item.producto_id,
-            cantidad=item.cantidad,
+            cantidad=Decimal(item.cantidad),
             referencia=f"Venta {folio}",
         )
         registrar_movimiento(
@@ -1129,12 +1126,7 @@ def generar_ticket(db: Session, venta_id: int) -> dict:
 
 def bloquear_dia_caja(db: Session, fecha: date) -> None:
     """Serialize corrections and shift snapshots, including days without a cut row."""
-    connection = db.connection()
-    if connection.dialect.name == "postgresql":
-        db.execute(func.pg_advisory_xact_lock(674321, fecha.toordinal()).select())
-    elif connection.dialect.name == "sqlite":
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
+    bloquear_transaccion(db, 674321, fecha.toordinal())
 
 
 def bloquear_venta_y_caja(db: Session, venta_id: int) -> Venta:
@@ -1213,33 +1205,8 @@ def _totales_corte(
     )
     ventas = ventas_query.all()
 
-    # Calculate totals by payment method, considering split payments
-    total_efectivo = Decimal("0")
-    total_tarjeta = Decimal("0")
-    total_transferencia = Decimal("0")
-    total_clip = Decimal("0")
-    total_bbva = Decimal("0")
-
-    def sumar(canal: str, monto: Decimal) -> None:
-        nonlocal total_efectivo, total_tarjeta, total_transferencia, total_clip, total_bbva
-        if canal == "efectivo":
-            total_efectivo += monto
-        elif canal == "clip":
-            total_clip += monto
-        elif canal == "bbva":
-            total_bbva += monto
-        elif canal == "transferencia":
-            total_transferencia += monto
-        else:
-            total_tarjeta += monto
-
-    for v in ventas:
-        if v.pagos:
-            for p in v.pagos:
-                sumar(canal_pago(p.metodo_pago, p.terminal), p.monto)
-        else:
-            sumar(canal_pago(v.metodo_pago, v.terminal), v.total)
-    total_ventas = total_efectivo + total_tarjeta + total_transferencia + total_clip + total_bbva
+    importes = {canal: item["total"] for canal, item in resumir_pagos(ventas).items()}
+    cero = Decimal(0)
 
     cancelaciones_query = db.query(func.count(Venta.id)).filter(
         Venta.fecha > limite_inferior if corte_anterior else Venta.fecha >= limite_inferior,
@@ -1259,12 +1226,13 @@ def _totales_corte(
         "periodo_inicio": periodo_inicio,
         "periodo_fin": fin_periodo,
         "ventas": ventas,
-        "total_efectivo": total_efectivo,
-        "total_tarjeta": total_tarjeta,
-        "total_transferencia": total_transferencia,
-        "total_clip": total_clip,
-        "total_bbva": total_bbva,
-        "total_ventas": total_ventas,
+        "total_efectivo": importes.get("efectivo", cero),
+        # El corte histórico agrupa otros medios en la columna de tarjeta.
+        "total_tarjeta": importes.get("tarjeta", cero) + importes.get("otro", cero),
+        "total_transferencia": importes.get("transferencia", cero),
+        "total_clip": importes.get("clip", cero),
+        "total_bbva": importes.get("bbva", cero),
+        "total_ventas": sum(importes.values(), cero),
         "numero_ventas": len(ventas),
         "numero_cancelaciones": int(cancelaciones),
         "cobros_pendientes": int(cobros_pendientes),
@@ -1365,6 +1333,10 @@ def _validar_entrega_corte(
     return recibido
 
 
+class TurnoCambiado(ValueError):
+    """El turno mostrado al contar ya no es el que se puede cerrar."""
+
+
 def realizar_corte_caja(db: Session, data: CorteCajaCreate, usuario_id: int) -> CorteCaja:
     """Realiza el corte del turno actual y deja listo el siguiente."""
     bloquear_resguardo(db)
@@ -1372,7 +1344,13 @@ def realizar_corte_caja(db: Session, data: CorteCajaCreate, usuario_id: int) -> 
     dia = _fecha_hora_operacion(corte_momento).date()
     bloquear_dia_caja(db, dia)
     corte_momento = datetime.now(timezone.utc)
+    if _fecha_hora_operacion(corte_momento).date() != dia:
+        raise TurnoCambiado("Cambió el día. Actualiza el corte.")
     totales = _totales_corte(db, dia, hasta=corte_momento)
+    # Comparar bajo el bloqueo del día, antes de registrar el retiro.
+    turno = data.turno_esperado
+    if turno and (turno.fecha != dia or turno.numero != totales["siguiente_turno"]):
+        raise TurnoCambiado("El turno cambió. Revisa el historial de cortes antes de contar de nuevo.")
     if totales["cobros_pendientes"]:
         raise ValueError("Hay cobros CLIP pendientes de resolver. Consulta el intento original antes de cerrar caja")
 

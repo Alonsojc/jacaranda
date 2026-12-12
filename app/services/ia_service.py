@@ -33,7 +33,7 @@ def _ventas_diarias(db: Session, inicio: date, fin: date) -> dict:
         Venta, Venta.id == DetalleVenta.venta_id,
     ).filter(Venta.estado == EstadoVenta.COMPLETADA,
              Venta.fecha >= inicio_dt, Venta.fecha <= fin_dt).all()
-    historial = defaultdict(lambda: defaultdict(float))
+    historial: defaultdict[int, defaultdict[date, float]] = defaultdict(lambda: defaultdict(float))
     for pid, fecha, cantidad in rows:
         historial[pid][operation_datetime(fecha).date()] += float(cantidad)
     return historial
@@ -41,7 +41,7 @@ def _ventas_diarias(db: Session, inicio: date, fin: date) -> dict:
 
 def _series_diarias(hist: dict, inicio: date, fin: date) -> dict:
     """Include zero-sale days after the first observed sale, never before it."""
-    series = defaultdict(list)
+    series: defaultdict[int, list[tuple[int, float]]] = defaultdict(list)
     observados = [dia for dia in hist if inicio <= dia <= fin]
     if not observados:
         return series
@@ -270,11 +270,11 @@ def analisis_pricing(db: Session, dias: int = 60, *, productos=None) -> list[dic
     ).join(Venta, Venta.id == DetalleVenta.venta_id).filter(
         Venta.estado == EstadoVenta.COMPLETADA, Venta.fecha >= inicio_dt, Venta.fecha <= fin_dt,
     ).group_by(DetalleVenta.producto_id).all()}
-    ultimas = dict(db.query(DetalleVenta.producto_id, func.max(Venta.fecha)).join(
+    ultimas = {pid: fecha for pid, fecha in db.query(DetalleVenta.producto_id, func.max(Venta.fecha)).join(
         Venta, Venta.id == DetalleVenta.venta_id,
     ).filter(Venta.estado == EstadoVenta.COMPLETADA, Venta.fecha <= fin_dt).group_by(
         DetalleVenta.producto_id,
-    ).all())
+    ).all()}
     cambios_por_prod = defaultdict(list)
     for cambio in db.query(HistorialPrecio).filter(
         HistorialPrecio.fecha >= inicio_dt, HistorialPrecio.fecha <= fin_dt,
@@ -320,8 +320,8 @@ def analisis_pricing(db: Session, dias: int = 60, *, productos=None) -> list[dic
         if accion in ("subir", "bajar", "descuento"):
             actual = Decimal(str(precio)).quantize(Decimal("0.01"))
             nuevo = Decimal(str(sugerencia["precio_sugerido"])).quantize(Decimal("0.01"))
-            cambio = nuevo > actual if accion == "subir" else ZERO < nuevo < actual
-            if not cambio:
+            hay_cambio = nuevo > actual if accion == "subir" else ZERO < nuevo < actual
+            if not hay_cambio:
                 sugerencia = {
                     "accion": "mantener", "precio_sugerido": precio,
                     "razon": "Sin cambio de precio a centavos", "impacto_mensual": 0,
