@@ -341,7 +341,6 @@ async function confirmarExcelEgresos() {
     document.getElementById('eg-import-estado').textContent = resultado.importados + ' gastos importados por $' + fmt(resultado.monto_importado) + ' MXN. ' + resultado.ya_registrados + ' ya registrados.' + (resultado.anulados ? ' ' + resultado.anulados + ' están anulados.' : '');
     toast('Importación confirmada');
     cargarEgresos();cargarResumenEgresosApi();cargarResguardo();cargarProveedoresEgresos();
-    cargarGastos(document.getElementById('c-fecha') ? document.getElementById('c-fecha').value : null);
   } catch (e) {
     if (estado !== _egImport || estado.version !== _versionSesion) return;
     if (e.status >= 400 && e.status < 500) estado.pendiente = null;

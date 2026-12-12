@@ -1,6 +1,7 @@
 """Tests para Sprint 8: PWA, cache seguro y estabilidad movil."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -46,10 +47,19 @@ def test_cors_allows_legacy_no_store_request_headers(client):
     assert "pragma" in allowed
 
 
+def test_offline_build_matches_the_page_and_every_versioned_asset():
+    html = read_text("docs/index.html")
+    sw = read_text("docs/sw.js")
+    build, = re.findall(r"var APP_BUILD = '(jacaranda-v\d+)'", html)
+    assert f"const CACHE_NAME = '{build}'" in sw
+    assets = set(re.findall(r'(?:src|href)="([^"]+\.(?:css|js)\?v=jacaranda-v\d+)"', html))
+    assert assets and all(asset.endswith("?v=" + build) for asset in assets)
+    assert assets == set(re.findall(r"'\./([^']+\.(?:css|js)\?v=[^']+)'", sw))
+
+
 def test_service_worker_never_caches_authenticated_api_data():
     sw = read_text("docs/sw.js")
 
-    assert "const CACHE_NAME = 'jacaranda-v139'" in sw
     assert "request.headers.has('Authorization')" in sw
     assert "offlineApiResponse" in sw
     assert "'Cache-Control': 'no-store'" in sw
@@ -62,7 +72,6 @@ def test_service_worker_never_caches_authenticated_api_data():
 def test_frontend_api_cache_is_short_lived_and_not_persistent():
     html = read_text("docs/index.html")
 
-    assert "var APP_BUILD = 'jacaranda-v139'" in html
     assert "function apiGetCacheTtl(path)" in html
     assert "if (clean === '/inventario/productos') return 45000" in html
     assert "if (clean === '/pedidos/reservas') return 15000" in html
@@ -116,7 +125,6 @@ def test_dashboard_uses_seven_day_ticket_average_without_global_offline_alert():
     assert "if (tickets7 > 0)" in spark_segment
     assert "total7 / tickets7" in spark_segment
     assert "api('GET', path, null, false, null, null, {silenciosa: true})" in dash_segment
-    assert "var APP_BUILD = 'jacaranda-v139'" in html
 
 
 def test_offline_sales_queue_keeps_failures_and_avoids_background_auth_tokens():

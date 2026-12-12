@@ -113,7 +113,6 @@ def test_reporte_mensual_asigna_venta_nocturna_al_mes_local(
 
 def test_pwa_calcula_fechas_con_zona_operativa_y_renueva_cache():
     html = (ROOT / "docs/index.html").read_text(encoding="utf-8")
-    sw = (ROOT / "docs/sw.js").read_text(encoding="utf-8")
 
     assert "var APP_TIMEZONE = 'America/Mexico_City'" in html
     assert "function fechaISOOperacion(value)" in html
@@ -121,5 +120,3 @@ def test_pwa_calcula_fechas_con_zona_operativa_y_renueva_cache():
     assert "function instanteUTC(value)" in html
     assert "actualizarFechaDashboard(d.fecha || fechaHoyISO())" in html
     assert "new Date().toISOString().split('T')[0]" not in html
-    assert "jacaranda-v139" in html
-    assert "jacaranda-v139" in sw

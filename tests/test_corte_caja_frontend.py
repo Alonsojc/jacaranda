@@ -58,7 +58,7 @@ def test_cash_handover_controls_and_print_paths():
     assert "corte.retiros" in HTML
     assert "corte.recibido_por" in HTML
     assert "r.entrega_efectivo_disponible !== true" in HTML
-    assert HTML.count("var guardado = corteGuardadoParaExportar();") == 2
+    assert "function corteGuardadoParaExportar()" in HTML
     assert HTML.count("textoCorteParaWhatsApp(corteActualParaCompartir())") == 2
     assert "if (!fondoEntregadoInput.dataset.editado)" in HTML
     assert "this.dataset.editado='1';actualizarResguardoCorte('c')" in HTML
@@ -74,6 +74,7 @@ def test_cash_handover_math_validation_and_receipt_text():
         return HTML[offset:HTML.index(end, offset)]
 
     helpers = section("function actualizarResguardoCorte", "function realizarCorte")
+    helpers += section("function celdaCSVReporte", "function exportarEgresosCSV")
     thermal = section("function textoTicketTermico", "function textoCorteParaEasyPos")
     receipt = section("function textoCorteParaEasyPos", "function imprimirCorteActual")
     js = r"""
@@ -130,20 +131,20 @@ assert.equal(corteGuardadoParaExportar(), cut);
 _corteVentas = [{total: 100}];
 assert.equal(corteGuardadoParaExportar(), null);
 _corteVentas = [];
-const csv = csvCorteGuardado(cut);
+const csv = csvCorte(cut);
 assert.ok(csv.includes('"Retiro a resguardo","3000"'));
 assert.ok(csv.includes('"Recibido por (resguardo)","Alonso"'));
 assert.ok(csv.includes('"Efectivo contado","5000"'));
 cut.diferencia = -10;
-assert.ok(csvCorteGuardado(cut).includes('"Diferencia","-10"'));
+assert.ok(csvCorte(cut).includes('"Diferencia","-10"'));
 fields['c-real'].value = '2100';
 assert.equal(corteGuardadoParaExportar(), null);
 fields['c-real'].value = '';
 fields['c-fecha'].value = '2026-10-04';
 assert.equal(corteGuardadoParaExportar(), null);
 cut.recibido_por = '=unsafe,"name"';
-assert.ok(csvCorteGuardado(cut).includes("'=unsafe,"));
-assert.ok(csvCorteGuardado(cut).includes('""name""'));
+assert.ok(csvCorte(cut).includes("'=unsafe,"));
+assert.ok(csvCorte(cut).includes('""name""'));
 delete cut.fondo_entregado;
 assert.ok(!textoCorteParaEasyPos(cut).includes('Retiro a resguardo'));
 """
@@ -162,7 +163,7 @@ const assert = require('node:assert/strict');
 const fields = {};
 const document = {getElementById: id => fields[id] ||= {value:'',style:{},textContent:'',innerHTML:'',classList:{toggle(){}}}};
 let _corteCargaSeq=0, _corteVistaLista=false, _resumenCorteVista=null, _versionSesion=1;
-let _efTotal=0, _corteVentas=[], _corteActual=null, _totalVentasDia=0;
+let _efTotal=0, _corteVentas=[], _corteActual=null, _corteGuardando=false;
 function actualizarVisibilidadFinanzasCorte() {}
 function calcularDiferencia() { fields['mathLast'] = _efTotal; }
 function cargarHistorialCortes() {}
@@ -180,7 +181,7 @@ async function run() {
   document.getElementById('c-fecha').value='2026-10-05';
   let old=cargarCorte();
   assert.equal(fields['c-ventas-fecha'].textContent,'lunes, 5 de octubre de 2026');
-  assert.equal(fields['btn-imprimir-corte'].disabled,true);
+  for(const id of ['btn-imprimir-corte','btn-csv-corte','btn-wa-corte']) assert.equal(fields[id].disabled,true);
   fields['c-fecha'].value='2026-10-06'; let latest=cargarCorte();
   assert.equal(fields['c-ventas-fecha'].textContent,'martes, 6 de octubre de 2026');
   assert.equal(_corteVistaLista,false);
@@ -194,7 +195,7 @@ async function run() {
   latest=cargarCorte(); requests[2].reject(new Error('offline')); assert.equal(await latest,false);
   assert.equal(_corteVistaLista,false); assert.equal(_efTotal,null);
   assert.equal(fields['btn-corte'].disabled,true);
-  assert.equal(fields['btn-imprimir-corte'].disabled,true);
+  for(const id of ['btn-imprimir-corte','btn-csv-corte','btn-wa-corte']) assert.equal(fields[id].disabled,true);
   latest=cargarCorte();_versionSesion++;_efTotal=99;_corteVistaLista=true;
   requests[3].resolve({ventas:[],resumen:summary('2026-10-06',500)});
   assert.equal(await latest,false);assert.equal(_efTotal,99);assert.equal(_corteVistaLista,true);
@@ -459,7 +460,11 @@ def test_whatsapp_current_saved_and_incomplete_cut_use_same_snapshot():
 const assert = require('node:assert/strict');
 const fields={};
 const document={getElementById:id=>fields[id] ||= {value:'',style:{},textContent:''}};
-const messages=[], errors=[], copied=[];
+const messages=[], errors=[], copied=[], descargas=[];
+function _descargarCSV(nombre,csv) { descargas.push({nombre,csv}); }
+function etiquetaPagoVenta(){return 'Efectivo';}
+function referenciaPagoVenta(){return '  =1+1';}
+function resumenProductosVenta(){return '1 x Pan, \"grande\"';}
 const navigator={clipboard:{writeText:txt=>{copied.push(txt); return Promise.resolve();}}};
 function toast(txt, error) { if(error) errors.push(txt); }
 function abrirWhatsAppConFallback(txt) { messages.push(txt); }
@@ -472,7 +477,9 @@ let _corteActual=null, _ultimoCorteRegistrado=null, _corteVentas=[];
         "function instanteUTC", "function formatearInstanteOperacion"
     ) + section("function actualizarResguardoCorte", "function realizarCorte") + section(
         "function textoTicketTermico", "function imprimirCorteActual"
-    ) + section("function textoCorteParaWhatsApp", "// ─── Pronóstico producción") + section(
+    ) + section("function celdaCSVReporte", "function exportarEgresosCSV") + section(
+        "function exportarCorteCSV", "// ─── Pronóstico producción"
+    ) + section(
         "function exportarCorte()", "// ─── Dynamic inventory loading"
     ) + r"""
 fields['c-fecha']={value:'2026-10-06'};
@@ -483,6 +490,7 @@ fields['c-recibido-por']={value:'Persona de prueba'};
 fields['c-notas']={value:''};
 fields['c-dif']={textContent:'$0.00 \u2714'};
 compartirCorteWhatsApp(); assert.equal(messages.length,0); assert.equal(errors.length,1);
+exportarCorteCSV(); assert.equal(descargas.length,0);
 _corteVistaLista=true;
 _resumenCorteVista={fecha:'2026-10-06',periodo_fin:'2026-10-06T15:00:00Z',siguiente_turno:1,
  total_ventas_efectivo:100,total_ventas_tarjeta:0,total_ventas_bbva:0,total_ventas_clip:0,
@@ -493,7 +501,18 @@ assert.ok(messages[0].includes('  Diferencia: $400.00'));
 assert.ok(!messages[0].includes('$0.00 \u2714'));
 assert.ok(messages[0].includes('Retiro a resguardo: $500.00'));
 exportarCorte(); assert.equal(copied[0],messages[0]);
-fields['c-fecha'].value='2026-10-05'; compartirCorteWhatsApp(); assert.equal(messages.length,1);
+_corteVentas=[{folio:'T-1',estado:'completada',total:'100.00'}];
+fields['c-total']={textContent:'$900.00'};
+exportarCorteCSV();
+assert.equal(descargas.length,1);
+assert.match(descargas[0].csv,/provisional/i);
+assert.ok(descargas[0].csv.includes('"Total ventas","100"'));
+assert.ok(descargas[0].csv.includes('"Diferencia","400"'));
+assert.ok(descargas[0].csv.includes("'  =1+1"));
+assert.ok(descargas[0].csv.includes('Pan, ""grande""'));
+_corteVentas=[];
+fields['c-fecha'].value='2026-10-05'; exportarCorteCSV(); assert.equal(descargas.length,1);
+compartirCorteWhatsApp(); assert.equal(messages.length,1);
 fields['c-fecha'].value='2026-10-06'; fields['c-real'].value='';
 _corteActual={..._resumenCorteVista,id:42,fecha:'2026-10-06T15:00:00Z',turno:1,estado:'cerrado',
  total_ventas:999,total_ventas_efectivo:999,fondo_inicial:2000,efectivo_real:2999,diferencia:0,
@@ -501,6 +520,8 @@ _corteActual={..._resumenCorteVista,id:42,fecha:'2026-10-06T15:00:00Z',turno:1,e
 _ultimoCorteRegistrado=_corteActual;
 compartirCorteWhatsApp();
 assert.ok(messages[1].includes('Corte #42'));
+exportarCorteCSV(); assert.equal(descargas[1].nombre,'corte_2026-10-06_turno_1.csv');
+assert.ok(descargas[1].csv.includes('"Total ventas","999"'));
 assert.ok(messages[1].includes('Total ventas: $999.00'));
 assert.ok(messages[1].includes('Contado: $2999.00'));
 assert.ok(messages[1].includes('*Caja:*'));

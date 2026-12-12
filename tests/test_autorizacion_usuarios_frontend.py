@@ -207,3 +207,23 @@ function postLogin(){}
   assert.equal(fields['login-screen'].style.display,'none');assert.equal(fields['login-submit'].disabled,false);
 })();
 """)
+
+
+def test_ocultar_reemplaza_el_permiso_del_rol_sin_restablecer_otros_modulos():
+    node(HARNESS + USERS + section("async function guardarPermisos(", "async function toggleUsuario") +
+         section("function puedeVerModuloUsuario(", "function moduloInicioUsuario") + r"""
+let _editPermsUserId=2;
+const window={_permisos:{}};
+function moduloDesactivado(){return false;}
+function paginaDesactivada(){return false;}
+document.querySelectorAll=()=>[{getAttribute:()=> 'pos',value:'oculto'}];
+_usuariosActuales=[{id:2,permisos_modulos:{pos:'editar',asistencia:'ver'}}];
+(async()=>{
+ response=()=>Promise.resolve({permisos:{pos:'oculto',asistencia:'ver'}});
+ guardarPermisos();guardarPermisos();await flush();
+ assert.equal(writes.length,1);
+ assert.deepEqual(writes[0][2].permisos,{pos:'oculto',asistencia:'ver'});
+ assert(!puedeVerModuloUsuario({permisos_modulos:writes[0][2].permisos},'pos'));
+ assert(puedeVerModuloUsuario({permisos_modulos:writes[0][2].permisos},'asistencia'));
+})();
+""")

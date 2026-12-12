@@ -136,14 +136,14 @@ let _currentUser=null,_userRole='',_offline=false,renders=[],drafts=0,selected='
 const APP_DEFAULT_PAGE='pos',products=[{id:1,precio_unitario:100}],document={getElementById:()=>({})};
 function pantallaInicialUsuario(){return 'pos';}function mostrarBotonActualizarApp(){}
 function aplicarPermisosModulos(){}function restorePosDraft(){drafts++;}
-function activarPagina(tab){selected=tab;}function leerCacheLocalJson(){return products;}
+function activarPagina(tab){selected=tab;}function leerCacheLocalJson(){return {usuario:1,productos:products};}
 function actualizarBannerOffline(){}function renderPOSFromData(p){renders.push(p);}
 function reconcilePosDraftWithProducts(){reconciled++;}
 """
     node(harness + section("function mostrarInicioGuardado(u)", "function aplicarPostLogin") + r"""
 async function run(){mostrarInicioGuardado({id:1,rol:'CAJERO'});
   assert.equal(selected,'pos');assert.equal(drafts,1);assert.deepEqual(renders,[products]);assert.equal(_offline,true);
-  assert.equal(reconciled,0);}
+  assert.equal(reconciled,0);mostrarInicioGuardado({id:2,rol:"CAJERO"});assert.equal(renders.length,1);}
 """)
 
 
