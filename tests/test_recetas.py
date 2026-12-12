@@ -222,9 +222,8 @@ def test_inventario_sprint5_frontend_contract():
     assert "@media(pointer:coarse)" in html
     assert '<option value="caja">caja</option>' in html
     assert '<option value="bolsa">bolsa</option>' in html
-    assert 'id="d-ai-card" data-module="prod"' not in html
-    assert 'id="d-ai-card" style="display:none"' in html
-    assert "deferDashboard(cargarPronosticoHero" not in html
+    assert 'id="d-ai-card"' not in html
+    assert "cargarPronosticoHero" not in html
     assert "onclick=\"invTab('comprar')\">Comprar</span>" in html
     assert 'id="inv-comprar"' in html
     assert "/inventario/productos/compra-masiva" in html

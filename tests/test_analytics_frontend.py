@@ -251,3 +251,31 @@ function cargarListaClientes(){}
   assert.equal(loyaltyLoads,3);
 })();
 """)
+
+
+def test_dashboard_requests_only_visible_data_and_never_fetches_unused_recipes():
+    node(HARNESS + section("function cargarDashboard()", "// ─── Sparklines") + r"""
+const fetched=[];
+const _userRole='cajero', _dashCacheAt=Date.now();
+let _dashAlertas='';
+function deferDashboard(fn){fn();}
+function actualizarFechaDashboard(){}
+function fechaHoyISO(){return '2026-10-08';}
+function cargarSparklines(){}
+function cargarComparativoSemanal(){}
+function cargarDashAvanzado(){}
+function cargarDashEmpleados(){throw Error('private employee data');}
+function dashGet(path){fetched.push(path);return new Promise(()=>{});}
+function renderDashAlertas(){}
+for(const id of ['d-ped-hoy','d-inv']) field(id).closest=()=>field(id+'-card');
+cargarDashboard();
+assert(fetched.includes('/reportes/dashboard'));
+assert(!fetched.some(p=>/^\/(inventario|recetas|pedidos|punto-de-venta)\//.test(p)));
+assert(field('d-equipo').hidden);
+window._permisos={inv:'ver',pos:'editar',corte:'ver',ped:'ver'};
+cargarDashboard();
+assert.equal(fetched.filter(p=>p==='/inventario/productos').length,1);
+assert.equal(fetched.filter(p=>p==='/inventario/ingredientes').length,1);
+assert(fetched.includes('/pedidos/hoy'));
+assert(!fetched.includes('/recetas/'));
+""")

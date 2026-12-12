@@ -80,23 +80,10 @@ nav{background:rgba(255,255,255,.95);backdrop-filter:blur(10px);border-bottom:1p
 .dash-section{margin-bottom:1.4rem}
 .dash-section-title{font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:var(--mut);margin-bottom:.55rem;display:flex;align-items:center;gap:.5rem}
 .dash-section-title::before{content:'';width:3px;height:14px;background:var(--v);border-radius:2px}
-/* AI hero card */
-.ai-hero{background:linear-gradient(135deg,#faf3f0 0%,#fdf9f7 60%,#f5eeeb 100%);border:1px solid var(--brd);border-radius:14px;padding:1rem 1.1rem;box-shadow:0 1px 3px rgba(0,0,0,.04);margin-bottom:1rem;position:relative;overflow:hidden}
-.ai-hero::before{content:'';position:absolute;top:0;left:0;bottom:0;width:4px;background:linear-gradient(180deg,#c4988a,#b8877a)}
-.ai-hero .ah-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem;flex-wrap:wrap;gap:.4rem}
-.ai-hero .ah-title{font-weight:700;color:var(--dk);font-size:.9rem;display:flex;align-items:center;gap:.4rem}
-.ai-hero .ah-tag{font-size:.65rem;background:var(--v);color:#fff;padding:.15rem .4rem;border-radius:5px;font-weight:700;letter-spacing:.04em}
-.ai-hero .ah-total{font-size:.8rem;color:var(--mut);font-weight:500}
-.ai-hero .ah-total strong{color:var(--dk)}
-.ai-hero .ah-items{display:flex;gap:.5rem;flex-wrap:wrap}
-.ai-chip{background:#fff;border:1px solid var(--brd);border-radius:10px;padding:.45rem .6rem;display:flex;flex-direction:column;min-width:95px;flex:0 1 auto;box-shadow:0 1px 2px rgba(0,0,0,.03)}
-.ai-chip .ac-qty{font-weight:700;color:var(--v);font-size:1.1rem;line-height:1}
-.ai-chip .ac-name{font-size:.72rem;color:var(--dk);margin-top:.2rem;line-height:1.15;font-weight:500}
-.ai-hero .ah-empty{text-align:center;color:var(--grn);font-size:.85rem;padding:.4rem 0;font-weight:600}
 /* Row gap improvement */
 .row.r3.hero-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem}
 @media(max-width:900px){.row.r3.hero-grid{grid-template-columns:1fr 1fr}.hero-grid .khero:last-child{grid-column:1/-1}}
-@media(max-width:420px){.row.r3.hero-grid{grid-template-columns:1fr 1fr!important;gap:.6rem}.khero{padding:.8rem .7rem .6rem;min-height:110px}.khero .kh-value{font-size:1.3rem}.khero .kh-icon{width:26px;height:26px;font-size:.85rem}.ai-chip{min-width:82px;padding:.4rem .5rem}.ai-chip .ac-qty{font-size:1rem}}
+@media(max-width:420px){.row.r3.hero-grid{grid-template-columns:1fr 1fr!important;gap:.6rem}.khero{padding:.8rem .7rem .6rem;min-height:110px}.khero .kh-value{font-size:1.3rem}.khero .kh-icon{width:26px;height:26px;font-size:.85rem}}
 .srow{display:flex;justify-content:space-between;align-items:center;padding:.5rem 0;border-bottom:1px solid #f0e8e5;font-size:.84rem;gap:.5rem}
 .srow:last-child{border:none}
 .green{color:var(--grn);font-weight:600}
@@ -295,10 +282,28 @@ h2{font-family:'DM Serif Display',serif;font-size:1.4rem;color:var(--dk);margin-
 .tbl th .sa{font-size:.6rem;margin-left:.2rem;opacity:.5}.tbl th[data-sort] .sa{opacity:1}
 .tbl td{padding:.45rem .5rem;border-bottom:1px solid #f0e8e5;text-align:center;vertical-align:middle}
 .tbl tr:hover td{background:#fdf9f7}
+#usuario-permisos{scroll-margin-top:5rem}
+#up-modulos label{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.3rem 0;border-bottom:1px solid var(--brd);font-size:.85rem}
+#up-modulos select{min-height:44px;padding:.4rem;border:1px solid var(--brd);border-radius:8px;font:inherit}
+@media(max-width:940px){
+  #usuarios-list .tbl tr:first-child{display:none}
+  #usuarios-list .tbl tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem .8rem;padding:.9rem 0;border-bottom:1px solid var(--brd)}
+  #usuarios-list .tbl td{width:auto;border:0;text-align:left;padding:0;font-size:.9rem;overflow-wrap:anywhere}
+  #usuarios-list .tbl td:nth-child(3){grid-column:2;grid-row:1}
+  #usuarios-list .tbl td.actions-cell{grid-column:1/-1;margin-top:.35rem}
+  #usuarios-list .action-buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
+}
 .tbl th.actions-th,.tbl td.actions-cell{width:330px}
 .action-buttons{display:flex;gap:.35rem;align-items:center;justify-content:center;flex-wrap:wrap}
-.corte-actions{flex-wrap:nowrap;gap:.25rem}
-.corte-actions .action-btn{min-width:0;min-height:44px;flex:1 1 0;padding:.35rem .28rem;font-size:.64rem;gap:.16rem;white-space:nowrap}
+.corte-registro{display:grid;grid-template-columns:1.25fr repeat(3,1fr) minmax(350px,2fr);align-items:center;gap:.65rem;padding:.8rem 0;font-size:.91rem;font-variant-numeric:tabular-nums}
+.corte-registro+.corte-registro{border-top:1px solid var(--brd)}
+.corte-registro small{display:block;color:var(--mut);font-size:.76rem;margin:.16rem 0}
+.corte-actions{flex-wrap:wrap;gap:.35rem}
+@media(max-width:1140px){.corte-registro{grid-template-columns:1.3fr repeat(3,1fr)}.corte-registro .corte-actions{grid-column:1/-1}}
+@media(max-width:640px){.corte-registro{grid-template-columns:1fr 1fr}.corte-registro .corte-actions{display:grid;grid-template-columns:1fr 1fr}}
+#corte button:disabled{cursor:default;opacity:.55}
+#corte #c-historial{max-height:min(55vh,34rem);overflow:auto}
+.corte-actions .action-btn{min-width:0;min-height:44px;flex:1 1 4.8rem;padding:.35rem .28rem;font-size:.76rem;gap:.16rem;white-space:nowrap}
 .corte-actions .action-icon{font-size:.82rem}
 .action-btn{min-height:46px;min-width:46px;padding:.54rem .7rem;border:1px solid var(--brd);border-radius:9px;background:#fff;color:var(--txt);font:600 .76rem 'Inter',sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:.28rem;cursor:pointer;text-decoration:none;line-height:1.1;transition:background .15s,border-color .15s,transform .1s,box-shadow .15s;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .action-btn:hover{background:#faf3f0;border-color:var(--v);color:var(--v)}
@@ -806,10 +811,10 @@ table.tbl th,table.tbl td{font-size:.8rem}
 @media(max-width:600px){.eg-import-table{display:block;min-width:0;width:100%}.eg-import-table thead{display:none}.eg-import-table tbody{display:block}.eg-import-table tr{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:.1rem .25rem;border-bottom:1px solid var(--brd);padding:.6rem 0}.eg-import-table td{border:0;padding:.15rem .2rem;text-align:left}.eg-import-table td:nth-child(1){grid-column:1;grid-row:1 / 6}.eg-import-table td:nth-child(2){grid-column:2;grid-row:1;font-size:.72rem;color:var(--mut)}.eg-import-table td:nth-child(2)::before{content:'Fila '}.eg-import-table td:nth-child(3){grid-column:3;grid-row:1;font-size:.72rem;text-align:right}.eg-import-table td:nth-child(4){grid-column:2 / 4;grid-row:2;min-width:0;max-width:none}.eg-import-table td:nth-child(5){grid-column:3;grid-row:3;text-align:right;font-weight:700}.eg-import-table td:nth-child(6){grid-column:2;grid-row:3}.eg-import-table td:nth-child(7){grid-column:2 / 4;grid-row:4;font-size:.75rem;color:var(--mut)}.eg-import-table td:nth-child(7)::before{content:'Categoria: '}.eg-import-table td:nth-child(8){grid-column:2 / 4;grid-row:5}.eg-import-nota{max-width:none}}
 @media(max-width:600px){.eg-import-foto tr{grid-template-columns:26px minmax(0,1fr)}.eg-import-foto td:nth-child(n+2){grid-column:2;min-width:0;text-align:left;white-space:normal}.eg-import-foto td:nth-child(1){grid-row:1 / 8}.eg-import-foto td:nth-child(2){grid-row:1}.eg-import-foto td:nth-child(3){grid-row:2}.eg-import-foto td:nth-child(4){grid-row:3}.eg-import-foto td:nth-child(5){grid-row:4}.eg-import-foto td:nth-child(6){grid-row:5}.eg-import-foto td:nth-child(7){grid-row:6}.eg-import-foto td:nth-child(8){grid-row:7}.eg-import-foto td:nth-child(3)::before{content:'Fecha'}.eg-import-foto td:nth-child(4)::before{content:'Proveedor'}.eg-import-foto td:nth-child(5)::before{content:'Monto MXN'}.eg-import-foto td:nth-child(6)::before{content:'Forma de pago'}.eg-import-foto td:nth-child(n+3):nth-child(-n+6)::before{display:block;font-size:.72rem;font-weight:400;color:var(--mut);margin-bottom:.2rem}}
 </style>
-<script defer src="js/jacaranda-core.js?v=jacaranda-v139"></script>
-<script defer src="js/egresos-import.js?v=jacaranda-v139"></script>
-<link rel="stylesheet" href="css/asistencia.css?v=jacaranda-v139">
-<script defer src="js/asistencia.js?v=jacaranda-v139"></script>
+<script defer src="js/jacaranda-core.js?v=jacaranda-v140"></script>
+<script defer src="js/egresos-import.js?v=jacaranda-v140"></script>
+<link rel="stylesheet" href="css/asistencia.css?v=jacaranda-v140">
+<script defer src="js/asistencia.js?v=jacaranda-v140"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 </head>
@@ -954,15 +959,6 @@ table.tbl th,table.tbl td{font-size:.8rem}
   </div>
 </div>
 
-<!-- AI hero card -->
-<div class="ai-hero" id="d-ai-card" style="display:none">
-  <div class="ah-head">
-    <div class="ah-title">&#129302; Producir hoy <span class="ah-tag">IA</span></div>
-    <div class="ah-total" id="d-ai-total">Cargando sugerencia...</div>
-  </div>
-  <div class="ah-items" id="d-ai-items"></div>
-</div>
-
 <!-- COMPARATIVO SEMANAL (movido arriba, lo m&aacute;s importante a primera vista) -->
 <div class="card" style="margin-bottom:1.2rem">
   <h3>Comparativo semanal</h3>
@@ -1022,7 +1018,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
 </div>
 
 <!-- EQUIPO -->
-<div class="dash-section">
+<div class="dash-section" id="d-equipo">
   <div class="dash-section-title">Equipo</div>
   <div class="row r2">
     <div class="card"><h3>Cumplea&ntilde;os pr&oacute;ximos &#127874;</h3>
@@ -1050,7 +1046,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
 </div>
 <div class="pos-grid">
 <div class="pos-prods">
-<input type="text" id="pos-search" placeholder="Buscar producto..." oninput="filtrarPOS()" style="width:100%;padding:.55rem .8rem;border:1px solid var(--brd);border-radius:10px;font-size:.85rem;margin-bottom:.7rem;font-family:inherit;transition:border-color .2s;outline:none" onfocus="this.style.borderColor='var(--v)'" onblur="this.style.borderColor=''">
+<input type="text" id="pos-search" placeholder="Buscar producto..." oninput="filtrarPOS('pos')" style="width:100%;padding:.55rem .8rem;border:1px solid var(--brd);border-radius:10px;font-size:.85rem;margin-bottom:.7rem;font-family:inherit;transition:border-color .2s;outline:none" onfocus="this.style.borderColor='var(--v)'" onblur="this.style.borderColor=''">
 <div id="pos-products">
 <p style="color:var(--mut);text-align:center;padding:2rem">Cargando productos...</p>
 </div>
@@ -1130,7 +1126,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
 </div>
 <div class="pos-grid">
 <div class="pos-prods">
-<input type="text" id="caf-search" placeholder="Buscar producto..." oninput="filtrarCafeteriaPOS()" style="width:100%;padding:.55rem .8rem;border:1px solid var(--brd);border-radius:10px;font-size:.85rem;margin-bottom:.7rem;font-family:inherit;transition:border-color .2s;outline:none" onfocus="this.style.borderColor='var(--v)'" onblur="this.style.borderColor=''">
+<input type="text" id="caf-search" placeholder="Buscar producto..." oninput="filtrarPOS('caf')" style="width:100%;padding:.55rem .8rem;border:1px solid var(--brd);border-radius:10px;font-size:.85rem;margin-bottom:.7rem;font-family:inherit;transition:border-color .2s;outline:none" onfocus="this.style.borderColor='var(--v)'" onblur="this.style.borderColor=''">
 <div id="caf-products"><p style="color:var(--mut);text-align:center;padding:2rem">Cargando productos...</p></div>
 </div>
 <div class="tkt caf-account">
@@ -1408,11 +1404,11 @@ table.tbl th,table.tbl td{font-size:.8rem}
 <div class="fg"><label for="c-recibido-por">Recibido por (resguardo)</label><input id="c-recibido-por" maxlength="150" autocomplete="off"></div>
 </div>
 <div style="display:flex;flex-direction:column;gap:.4rem;margin-top:.6rem">
-<button class="cobrar" style="margin:0" id="btn-corte" onclick="realizarCorte()">Registrar Corte</button>
+<button class="cobrar" style="margin:0" id="btn-corte" disabled onclick="realizarCorte()">Registrar Corte</button>
 <div style="display:flex;gap:.4rem">
 <button class="limpiar" style="margin:0;flex:1" id="btn-imprimir-corte" onclick="imprimirCorteActual()" disabled title="Enviar corte a Easy POS Print">&#128424; Imprimir</button>
-<button class="limpiar" style="margin:0;flex:1" onclick="exportarCorteCSV()">&#128229; CSV</button>
-<button style="margin:0;flex:1;padding:.4rem;border:1px solid #25d366;border-radius:8px;background:#25d366;color:#fff;cursor:pointer;font-size:.78rem;font-weight:600;font-family:inherit" onclick="compartirCorteWhatsApp()">&#128172; WhatsApp</button>
+<button class="limpiar" style="margin:0;flex:1" id="btn-csv-corte" disabled onclick="exportarCorteCSV()">&#128229; CSV</button>
+<button style="margin:0;flex:1;padding:.4rem;border:1px solid #25d366;border-radius:8px;background:#25d366;color:#fff;cursor:pointer;font-size:.78rem;font-weight:600;font-family:inherit" id="btn-wa-corte" disabled onclick="compartirCorteWhatsApp()">&#128172; WhatsApp</button>
 </div>
 </div>
 </div>
@@ -1457,7 +1453,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
 <!-- Historial cortes -->
 <div class="card">
 <h3>Historial de cortes</h3>
-<div id="c-historial" style="max-height:300px;overflow-y:auto">
+<div id="c-historial">
 <p style="color:var(--mut);font-size:.83rem;text-align:center">Cargando...</p>
 </div>
 </div>
@@ -1713,9 +1709,9 @@ table.tbl th,table.tbl td{font-size:.8rem}
 <div class="page" id="listas">
 <h2>Listas</h2>
 <div class="section-tabs" style="margin-bottom:1rem">
-<span class="tab active" onclick="listTab('l-prods')">Productos</span>
-<span class="tab" onclick="listTab('l-familias')">Familias</span>
-<span class="tab" onclick="listTab('l-empaques')">Cajas y empaques</span>
+<span class="tab active" data-inventario onclick="listTab('l-prods')">Productos</span>
+<span class="tab" data-inventario onclick="listTab('l-familias')">Familias</span>
+<span class="tab" data-inventario onclick="listTab('l-empaques')">Cajas y empaques</span>
 <span class="tab" data-feature-disabled="ingredientes" hidden onclick="listTab('l-ings')">Ingredientes</span>
 <span class="tab" data-feature-disabled="recetas" hidden onclick="listTab('l-recs')">Recetas</span>
 <span class="tab" onclick="listTab('l-clientes')">Clientes</span>
@@ -2153,7 +2149,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
 </div>
 <p style="font-size:.78rem;color:var(--mut);margin-bottom:.6rem">Escoge qu&eacute; m&oacute;dulos puede ver, editar o no ver este usuario.</p>
 <div id="up-modulos"></div>
-<button class="cobrar" style="margin-top:.6rem" onclick="guardarPermisos()">Guardar permisos</button>
+<button class="cobrar" style="margin-top:.6rem" id="up-guardar" onclick="guardarPermisos()">Guardar permisos</button>
 </div>
 </div>
 
@@ -3525,7 +3521,7 @@ function actionBtn(label, icon, onclick, tone) {
 }
 var API_URL = 'https://web-production-b51486.up.railway.app';
 var APP_URL = 'https://alonsojc.github.io/jacaranda/';
-var APP_BUILD = 'jacaranda-v139';
+var APP_BUILD = 'jacaranda-v140';
 var APP_TIMEZONE = 'America/Mexico_City';
 var APP_DEFAULT_PAGE = 'pos';
 var MODULOS_DESACTIVADOS = {
@@ -3543,7 +3539,7 @@ var TOKEN = localStorage.getItem('jacaranda_token') || '';
 var cart = [], pm = 'ef', _posCanal = 'mostrador';
 var POS_FACTURA_IVA_TASA = 0.08, _posFacturaIvaActiva = false;
 var _clienteRecompensaActual = null, _canjearRecompensaLealtad = false;
-var cafCart = [], cafPm = 'trans', _cafFacturaIvaActiva = false, _cafGroups = {}, _cafGroupOrder = [], _cafProductById = {}, _cafVentas = [], _cafClientes = [], _cafEnProceso = false, _cafIdempotencyKey = null, _cafClienteGuardando = false;
+var cafCart = [], cafPm = 'trans', _cafFacturaIvaActiva = false, _cafGroups = {}, _cafProductById = {}, _cafVentas = [], _cafClientes = [], _cafEnProceso = false, _cafIdempotencyKey = null, _cafClienteGuardando = false;
 var _cafCobranzaVista = 'pendientes', _cafCobranzaOffset = 0, _cafCobranzaSeq = 0, _cafCobranzaMas = false;
 var _cafPagoContext = null, _cafPagosPendientes = {}, _cafPagoGuardando = false, _cafFechaGuardando = {};
 var _ventaEnProceso = false, _ventaIdempotencyKey = null, _ventaHoraCobro = null;
@@ -3677,6 +3673,21 @@ var _pedidoDatosCargados = false;
 
 function invalidarTareasSesion() {
   _versionSesion++;
+  _editPermsUserId = null;
+  document.getElementById('up-guardar').disabled = false;
+  _usuariosActuales = [];
+  document.getElementById('usuario-permisos').style.display = 'none';
+  document.getElementById('up-modulos').innerHTML = '';
+  document.getElementById('usuarios-list').innerHTML = '';
+  _corteGuardando = false;
+  _ultimoCorteRegistrado = null;
+  _cortesCache = {};
+  _posProductsData = null;
+  _posGroups = {};
+  _cafGroups = {};
+  _cafProductById = {};
+  _pedidoCatalogo = [];
+  _pedidoDatosCargados = false;
   if (typeof resetAsistencia === 'function') resetAsistencia();
   if (typeof reiniciarReporteVentas === 'function') reiniciarReporteVentas();
   if (typeof cerrarImportacionEgresos === 'function') cerrarImportacionEgresos(true);
@@ -3913,6 +3924,7 @@ function cloneJsonSeguro(data) {
 function apiGetCacheTtl(path) {
   var clean = String(path || '').split('?')[0];
   if (clean === '/inventario/productos') return 45000;
+  if (clean === '/punto-de-venta/catalogo') return 45000;
   if (clean === '/inventario/ingredientes') return 45000;
   if (clean === '/recetas/') return 45000;
   if (clean === '/clientes/') return 45000;
@@ -4531,7 +4543,9 @@ function dashGet(path) {
 }
 
 function deferDashboard(fn, delay) {
+  var version = _versionSesion;
   setTimeout(function() {
+    if (version !== _versionSesion) return;
     try { fn(); } catch(e) { console.warn('Error dashboard diferido:', e); }
   }, delay || 0);
 }
@@ -4549,16 +4563,6 @@ function actualizarVisibilidadFinanzasCorte() {
   document.querySelectorAll('[data-admin-finance]').forEach(function(el) {
     el.style.display = visible ? '' : 'none';
   });
-  if (!visible) {
-    window._totalGastosDia = 0;
-    var campos = ['c-gastos-total', 'c-util-gastos', 'c-util-neta', 'c-gf-total', 'c-gf-diario'];
-    for (var i = 0; i < campos.length; i++) {
-      var el = document.getElementById(campos[i]);
-      if (el) el.textContent = '$0.00';
-    }
-    var num = document.getElementById('c-gastos-num');
-    if (num) num.textContent = '0';
-  }
 }
 
 var _adminAuthPending = null;
@@ -4814,7 +4818,7 @@ function puedeVerModuloUsuario(u, modulo) {
   if (moduloDesactivado(modulo)) return false;
   if (paginaDesactivada(modulo)) return false;
   var permisos = (u && u.permisos_modulos) || window._permisos || {};
-  return !!permisos[modulo];
+  return permisos[modulo] === 'ver' || permisos[modulo] === 'editar';
 }
 
 function moduloInicioUsuario(u) {
@@ -5206,7 +5210,8 @@ function precioProductoPOS(producto) {
   return parseFloat(producto.precio_unitario) || 0;
 }
 
-var _posProductsData = null, _posProductLoadSeq = 0;
+var _posProductsData = null;
+var _catalogoSeq = {pos: 0, caf: 0, ped: 0};
 
 function refrescarCatalogoCanalPOS() {
   if (_posProductsData) renderPOSFromData(_posProductsData);
@@ -7904,13 +7909,11 @@ async function confirmarLimpiar() {
   if (ok) limpiar();
 }
 
-function filtrarPOS() {
-  var q = (document.getElementById('pos-search').value || '').toLowerCase().trim();
-  var cards = document.querySelectorAll('#pos-products .pi');
-  for (var i = 0; i < cards.length; i++) {
-    var name = (cards[i].textContent || '').toLowerCase();
-    cards[i].style.display = (!q || name.indexOf(q) >= 0) ? '' : 'none';
-  }
+function filtrarPOS(prefijo) {
+  var q = document.getElementById(prefijo + '-search').value.toLowerCase().trim();
+  document.querySelectorAll('#' + prefijo + '-products .pi').forEach(function(card) {
+    card.style.display = card.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
 }
 
 function grupoFormalProducto(producto) {
@@ -7930,136 +7933,120 @@ function grupoFormalProducto(producto) {
 
 var _posGroups = {}; // cache for variant picker
 
-function renderPOSFromData(prods) {
-    _posProductsData = prods;
-    // Filtrar activos
-    var activos = [];
-    for (var i = 0; i < prods.length; i++) {
-      if (!prods[i].activo) continue;
-      if (_posCanal !== 'mostrador' && precioProductoPOS(prods[i]) <= 0) continue;
-      activos.push(prods[i]);
-    }
-
-    // Only an explicit family groups products. Names are not a data relation.
-    var grupos = {};
-    var orden = [];
-    for (var i = 0; i < activos.length; i++) {
-      var p = activos[i];
-      var formal = grupoFormalProducto(p);
-      var key = formal.key;
-      if (!grupos[key]) { grupos[key] = { nombre: formal.nombre, imagen: null, items: [] }; orden.push(key); }
-      if (p.imagen && !grupos[key].imagen) grupos[key].imagen = p.imagen;
-      grupos[key].items.push(p);
-    }
-
-    // Ordenar: grupos con stock primero, luego alfabético
-    orden.sort(function(a, b) {
-      var aHas = false, bHas = false;
-      for (var i = 0; i < grupos[a].items.length; i++) { if (parseFloat(grupos[a].items[i].stock_actual) > 0) aHas = true; }
-      for (var i = 0; i < grupos[b].items.length; i++) { if (parseFloat(grupos[b].items[i].stock_actual) > 0) bHas = true; }
-      if (aHas && !bHas) return -1;
-      if (!aHas && bHas) return 1;
-      return a.localeCompare(b);
+function tarjetasVenta(prods, cafeteria) {
+  var precio = cafeteria ? precioCafeteriaProducto : precioProductoPOS;
+  var grupos = {};
+  prods.forEach(function(p) {
+    if (!p.activo || (!cafeteria && _posCanal !== 'mostrador' && precio(p) <= 0)) return;
+    var formal = grupoFormalProducto(p);
+    var g = grupos[formal.key] || (grupos[formal.key] = {
+      key: formal.key, nombre: formal.nombre, items: [], stock: 0, minimo: 0,
+      disponible: false, desde: Infinity, hasta: 0
     });
+    g.items.push(p);
+    g.imagen = g.imagen || p.imagen;
+    g.stock += Number(p.stock_actual) || 0;
+    g.minimo += Number(p.stock_minimo) || 0;
+    g.disponible = g.disponible || Number(p.stock_actual) > 0;
+    var importe = precio(p);
+    g.desde = Math.min(g.desde, importe);
+    g.hasta = Math.max(g.hasta, importe);
+  });
+  var lista = Object.values(grupos).sort(function(a, b) {
+    return b.disponible - a.disponible || a.nombre.localeCompare(b.nombre, 'es');
+  });
+  var tarjetas = lista.map(function(g) {
+    var unico = g.items.length === 1;
+    var detalle = unico ? grupoFormalProducto(g.items[0]).presentacion : g.items.length + ' presentaciones';
+    var click = unico ? (cafeteria ? 'cafAddProducto(' : 'agregarProductoPOS(') + g.items[0].id + ')'
+      : 'abrirVariantes(' + jsArg(g.key) + ',' + cafeteria + ')';
+    var clase = !g.disponible ? 'pi-stk-out' : (g.stock <= g.minimo ? 'pi-stk-low' : 'pi-stk-ok');
+    return '<div class="pi' + (g.disponible ? '' : ' pi-out') + '" role="button" tabindex="0" title="'
+      + (unico ? 'Agregar producto' : 'Elegir presentación') + '" onclick="' + escHtml(click) + '">'
+      + (g.imagen ? '<img class="pi-img" alt="" src="' + escHtml(g.imagen) + '">' : '<div class="pi-noimg">🍞</div>')
+      + '<div class="pi-body"><span class="pn">' + escHtml(g.nombre) + '</span>'
+      + (detalle ? '<span class="pi-var">' + escHtml(detalle) + '</span>' : '')
+      + '<span class="pp">$' + fmt(g.desde) + (g.hasta !== g.desde ? ' - $' + fmt(g.hasta) : '') + '</span>'
+      + '<span class="pi-stock-chip ' + clase + '">' + (g.disponible ? Math.round(g.stock) + ' pzas' : 'Agotado') + '</span></div></div>';
+  });
+  var html = '<div class="prods">' + tarjetas.join('') + '</div>';
+  if (!lista.length) {
+    var canal = cafeteria || _posCanal === 'mostrador' ? '' : (_posCanal === 'cdmx' ? ' con precio CDMX' : ' con precio Uber Eats');
+    html = '<p class="report-status">Sin productos' + canal + '.</p>';
+  }
+  return {grupos: grupos, html: html};
+}
 
-    _posGroups = grupos;
-    var h = '<div class="prods">';
-    for (var gi = 0; gi < orden.length; gi++) {
-      var g = grupos[orden[gi]];
-      var items = g.items;
-      // Precio rango y stock total
-      var pMin = Infinity, pMax = 0, stockTotal = 0, minTotal = 0, allOut = true;
-      for (var i = 0; i < items.length; i++) {
-        var pr = precioProductoPOS(items[i]);
-        if (pr < pMin) pMin = pr;
-        if (pr > pMax) pMax = pr;
-        var st = parseFloat(items[i].stock_actual) || 0;
-        stockTotal += st;
-        minTotal += parseFloat(items[i].stock_minimo) || 0;
-        if (st > 0) allOut = false;
-      }
-      var single = items.length === 1;
-      var clickAttr;
-      if (single) {
-        var p = items[0];
-        var clickCode = 'agregarProductoPOS(' + p.id + ')';
-        clickAttr = 'onclick="' + escHtml(clickCode) + '"';
-      } else {
-        clickAttr = 'onclick="' + escHtml('abrirVariantes(' + jsArg(orden[gi]) + ')') + '"';
-      }
-      h += '<div class="pi' + (allOut ? ' pi-out' : '') + '" role="button" tabindex="0" title="' + (single ? 'Agregar producto' : 'Elegir presentación') + '" ' + clickAttr + '>';
-      if (g.imagen) {
-        h += '<img class="pi-img" src="' + g.imagen + '">';
-      } else {
-        h += '<div class="pi-noimg">\uD83C\uDF5E</div>';
-      }
-      h += '<div class="pi-body">';
-      h += '<span class="pn">' + escHtml(g.nombre) + '</span>';
-      if (!single) {
-        h += '<span class="pi-var">' + items.length + ' presentaciones</span>';
-        h += '<span class="pp">$' + fmt(pMin) + (pMin !== pMax ? ' - $' + fmt(pMax) : '') + '</span>';
-      } else {
-        var presentacion = grupoFormalProducto(items[0]).presentacion;
-        if (presentacion) h += '<span class="pi-var">' + escHtml(presentacion) + '</span>';
-        h += '<span class="pp">$' + fmt(pMin) + '</span>';
-      }
-      var stkCls = allOut ? 'pi-stk-out' : (stockTotal <= minTotal ? 'pi-stk-low' : 'pi-stk-ok');
-      var stkTxt = allOut ? 'Agotado' : Math.round(stockTotal) + ' pzas';
-      h += '<span class="pi-stock-chip ' + stkCls + '">' + stkTxt + '</span>';
-      h += '</div></div>';
-    }
-    h += '</div>';
-    if (!activos.length && _posCanal === 'uber_eats') {
-      h = '<div class="empty-state"><div class="es-text">No hay productos con precio Uber Eats. Agr&eacute;galos en Listas &gt; Productos.</div></div>';
-    }
-    if (!activos.length && _posCanal === 'cdmx') {
-      h = '<div class="empty-state"><div class="es-text">Sin productos con precio CDMX.</div></div>';
-    }
-    document.getElementById('pos-products').innerHTML = h;
-    filtrarPOS();
+function renderPOSFromData(prods) {
+  _posProductsData = prods;
+  var vista = tarjetasVenta(prods, false);
+  _posGroups = vista.grupos;
+  document.getElementById('pos-products').innerHTML = vista.html;
+  filtrarPOS('pos');
+}
+
+async function leerCatalogoVenta() {
+  try {
+    var productos = await apiLecturaRecuperable('/punto-de-venta/catalogo');
+    return {productos: productos, offline: false};
+  } catch (e) {
+    var temporal = esErrorTemporal(e) && e.status !== 403 && e.status !== 401;
+    var cache = temporal && catalogoGuardado();
+    if (cache) return {productos: cache, offline: true};
+    return {error: e.status === 403 ? 'Sin permiso para ver productos.' :
+      (temporal ? 'Sin conexión y sin productos guardados.' : 'No se pudieron cargar los productos.')};
+  }
 }
 
 function cargarPOSProductos() {
-  var seq = ++_posProductLoadSeq, version = _versionSesion;
-  return apiLecturaRecuperable('/inventario/productos').then(function(prods) {
-    if (seq !== _posProductLoadSeq || version !== _versionSesion) return;
-    guardarCacheLocalJson('jacaranda_prods_cache', prods, 86400000);
-    _offline = false;
-    actualizarBannerOffline();
-    renderPOSFromData(prods);
-    reconcilePosDraftWithProducts(prods);
-  }).catch(function() {
-    if (seq !== _posProductLoadSeq || version !== _versionSesion) return;
-    // Offline: use cached products
-    var cached = leerCacheLocalJson('jacaranda_prods_cache', 86400000);
-    if (cached) {
-      _offline = true;
-      actualizarBannerOffline();
-      renderPOSFromData(cached);
-      reconcilePosDraftWithProducts(cached);
-      toast('Modo offline — usando productos en cach\u00e9');
-    } else {
-      document.getElementById('pos-products').innerHTML = '<p style="color:var(--mut);text-align:center;padding:2rem">Sin conexi\u00f3n y sin cach\u00e9 de productos.</p>';
-    }
-    return false;
-  });
+  return cargarCatalogoVenta('pos');
 }
 
-function abrirVariantes(key) {
-  var g = _posGroups[key];
+async function cargarCatalogoVenta(destino) {
+  var version = _versionSesion;
+  var seq = ++_catalogoSeq[destino];
+  var datos = await leerCatalogoVenta();
+  if (version !== _versionSesion || seq !== _catalogoSeq[destino]) return false;
+  if (!datos.error && !datos.offline && _currentUser) {
+    guardarCacheLocalJson('jacaranda_prods_cache', {usuario: _currentUser.id, productos: datos.productos}, 86400000);
+  }
+  var prods = datos.productos || [];
+  if (destino === 'ped') {
+    _pedidoCatalogo = prods;
+    renderCatalogoPedido();
+    if (datos.error) {
+      _pedidoDatosCargados = false;
+      document.getElementById('np-prod-select').options[0].textContent = datos.error;
+    }
+    return !datos.error;
+  }
+  if (destino === 'pos') {
+    _offline = !!datos.offline;
+    actualizarBannerOffline();
+    renderPOSFromData(prods);
+    if (!datos.error) reconcilePosDraftWithProducts(prods);
+  } else {
+    renderCafeteriaProductos(prods);
+  }
+  if (datos.error) document.getElementById(destino + '-products').textContent = datos.error;
+  return !datos.error;
+}
+
+function abrirVariantes(key, cafeteria) {
+  var g = (cafeteria ? _cafGroups : _posGroups)[key];
   if (!g) return;
   document.getElementById('mv-title').textContent = g.nombre;
   var h = '';
   for (var i = 0; i < g.items.length; i++) {
     var p = g.items[i];
     var label = grupoFormalProducto(p).presentacion || p.nombre;
-    var precio = precioProductoPOS(p);
+    var precio = cafeteria ? precioCafeteriaProducto(p) : precioProductoPOS(p);
     var stock = parseFloat(p.stock_actual) || 0;
     var min = parseFloat(p.stock_minimo) || 0;
     var agotado = stock <= 0;
     var stkCls = agotado ? 'pi-stk-out' : (stock <= min ? 'pi-stk-low' : 'pi-stk-ok');
     var stkTxt = agotado ? 'Agotado' : Math.round(stock) + ' pzas';
-    var variantClick = 'agregarProductoPOS(' + p.id + ');cerrarModal(\'modal-variante\')';
+    var variantClick = (cafeteria ? 'cafAddProducto(' : 'agregarProductoPOS(') + p.id + ');cerrarModal(\'modal-variante\')';
     h += '<div class="variant-option" role="button" tabindex="0" style="' + (agotado ? 'opacity:.72' : '') + '" '
       + 'onclick="' + escHtml(variantClick) + '" onkeydown="activarConTeclado(event,function(){' + escHtml(variantClick) + '})">';
     h += '<div><strong style="font-size:.9rem">' + escHtml(label) + '</strong>';
@@ -8092,81 +8079,16 @@ function initCafeteria() {
 }
 
 function renderCafeteriaProductos(prods) {
-  var activos = [];
-  for (var i = 0; i < prods.length; i++) { if (prods[i].activo) activos.push(prods[i]); }
-  var grupos = {}, orden = [];
+  var vista = tarjetasVenta(prods, true);
+  _cafGroups = vista.grupos;
   _cafProductById = {};
-  for (var j = 0; j < activos.length; j++) {
-    var p = activos[j];
-    _cafProductById[p.id] = p;
-    var formal = grupoFormalProducto(p);
-    var key = formal.key;
-    if (!grupos[key]) { grupos[key] = { nombre: formal.nombre, imagen: null, items: [] }; orden.push(key); }
-    if (p.imagen && !grupos[key].imagen) grupos[key].imagen = p.imagen;
-    grupos[key].items.push(p);
-  }
-  orden.sort(function(a, b) {
-    var stockA = grupos[a].items.some(function(p) { return Number(p.stock_actual) > 0; });
-    var stockB = grupos[b].items.some(function(p) { return Number(p.stock_actual) > 0; });
-    return stockA === stockB ? a.localeCompare(b) : (stockA ? -1 : 1);
-  });
-  _cafGroups = grupos;
-  _cafGroupOrder = orden.slice();
-
-  var h = '<div class="prods">';
-  for (var gi = 0; gi < orden.length; gi++) {
-    var g = grupos[orden[gi]];
-    var items = g.items;
-    var pMin = Infinity, pMax = 0, stockTotal = 0, minTotal = 0, allOut = true;
-    for (var k = 0; k < items.length; k++) {
-      var pr = precioCafeteriaProducto(items[k]);
-      if (pr < pMin) pMin = pr;
-      if (pr > pMax) pMax = pr;
-      var st = parseFloat(items[k].stock_actual) || 0;
-      stockTotal += st;
-      minTotal += parseFloat(items[k].stock_minimo) || 0;
-      if (st > 0) allOut = false;
-    }
-    var single = items.length === 1;
-    var clickAttr;
-    if (single) {
-      var sp = items[0];
-      clickAttr = 'onclick="cafAddProducto(' + sp.id + ')"';
-    } else {
-      clickAttr = 'onclick="abrirVariantesCafeteriaIdx(' + gi + ')"';
-    }
-    h += '<div class="pi' + (allOut ? ' pi-out' : '') + '" role="button" tabindex="0" title="' + (single ? 'Agregar producto' : 'Elegir presentación') + '" ' + clickAttr + '>';
-    h += g.imagen ? '<img class="pi-img" src="' + g.imagen + '">' : '<div class="pi-noimg">\uD83C\uDF5E</div>';
-    h += '<div class="pi-body">';
-    h += '<span class="pn">' + escHtml(g.nombre) + '</span>';
-    if (!single) {
-      h += '<span class="pi-var">' + items.length + ' presentaciones</span>';
-      h += '<span class="pp">$' + fmt(pMin) + (pMin !== pMax ? ' - $' + fmt(pMax) : '') + '</span>';
-    } else {
-      var sv = grupoFormalProducto(items[0]).presentacion;
-      if (sv) h += '<span class="pi-var">' + escHtml(sv) + '</span>';
-      h += '<span class="pp">$' + fmt(pMin) + '</span>';
-    }
-    var stkCls = allOut ? 'pi-stk-out' : (stockTotal <= minTotal ? 'pi-stk-low' : 'pi-stk-ok');
-    var stkTxt = allOut ? 'Agotado' : Math.round(stockTotal) + ' pzas';
-    h += '<span class="pi-stock-chip ' + stkCls + '">' + stkTxt + '</span>';
-    h += '</div></div>';
-  }
-  h += '</div>';
-  var el = document.getElementById('caf-products');
-  if (el) el.innerHTML = h;
-  filtrarCafeteriaPOS();
+  prods.forEach(function(p) { if (p.activo) _cafProductById[p.id] = p; });
+  document.getElementById('caf-products').innerHTML = vista.html;
+  filtrarPOS('caf');
 }
 
 function cargarCafeteriaProductos() {
-  return api('GET', '/inventario/productos').then(function(prods) {
-    guardarCacheLocalJson('jacaranda_prods_cache', prods, 86400000);
-    renderCafeteriaProductos(prods);
-  }).catch(function() {
-    var cached = leerCacheLocalJson('jacaranda_prods_cache', 86400000);
-    if (cached) renderCafeteriaProductos(cached);
-    else document.getElementById('caf-products').innerHTML = '<p style="color:var(--mut);text-align:center;padding:2rem">No se pudieron cargar productos.</p>';
-  });
+  return cargarCatalogoVenta('caf');
 }
 
 function cafeteriaCatalogoPorId(id) {
@@ -8311,50 +8233,6 @@ function actualizarFechasCafeteria() {
     el.max = hoy;
   });
   document.getElementById('caf-fecha-pago-inicial').disabled = !(Number(document.getElementById('caf-pago-inicial').value) > 0);
-}
-
-function filtrarCafeteriaPOS() {
-  var input = document.getElementById('caf-search');
-  if (!input) return;
-  var q = (input.value || '').toLowerCase().trim();
-  var cards = document.querySelectorAll('#caf-products .pi');
-  for (var i = 0; i < cards.length; i++) {
-    var name = (cards[i].textContent || '').toLowerCase();
-    cards[i].style.display = (!q || name.indexOf(q) >= 0) ? '' : 'none';
-  }
-}
-
-function abrirVariantesCafeteriaIdx(idx) {
-  var key = _cafGroupOrder[idx];
-  if (key == null) return;
-  abrirVariantesCafeteria(key);
-}
-
-function abrirVariantesCafeteria(key) {
-  var g = _cafGroups[key];
-  if (!g) return;
-  document.getElementById('mv-title').textContent = g.nombre;
-  var h = '';
-  for (var i = 0; i < g.items.length; i++) {
-    var p = g.items[i];
-    var label = grupoFormalProducto(p).presentacion || p.nombre;
-    var precio = precioCafeteriaProducto(p);
-    var stock = parseFloat(p.stock_actual) || 0;
-    var min = parseFloat(p.stock_minimo) || 0;
-    var agotado = stock <= 0;
-    var stkCls = agotado ? 'pi-stk-out' : (stock <= min ? 'pi-stk-low' : 'pi-stk-ok');
-    var stkTxt = agotado ? 'Agotado' : Math.round(stock) + ' pzas';
-    h += '<div style="display:flex;align-items:center;justify-content:space-between;padding:.7rem .8rem;border:1px solid var(--brd);border-radius:10px;cursor:pointer;transition:all .15s' + (agotado ? ';opacity:.78' : '') + '" '
-      + 'onmouseover="this.style.borderColor=\'var(--v)\';this.style.background=\'#faf3f0\'" '
-      + 'onmouseout="this.style.borderColor=\'\';this.style.background=\'\'" '
-      + 'onclick="cafAddProducto(' + p.id + ');cerrarModal(\'modal-variante\')">';
-    h += '<div><strong style="font-size:.9rem">' + escHtml(label) + '</strong>';
-    h += '<span style="margin-left:.5rem;color:var(--v);font-weight:700;font-size:.95rem">$' + fmt(precio) + '</span></div>';
-    h += '<span class="pi-stock-chip ' + stkCls + '">' + stkTxt + '</span>';
-    h += '</div>';
-  }
-  document.getElementById('mv-options').innerHTML = h;
-  document.getElementById('modal-variante').classList.add('on');
 }
 
 function cafAddProducto(id) {
@@ -9145,20 +9023,7 @@ function renderCatalogoPedido() {
 }
 
 function cargarCatalogoPedido() {
-  var cached = leerCacheLocalJson('jacaranda_prods_cache', 86400000);
-  if (cached && !_pedidoCatalogo.length) {
-    try {
-      _pedidoCatalogo = cached || [];
-      renderCatalogoPedido();
-    } catch(e) {}
-  }
-  return api('GET', '/inventario/productos').then(function(prods) {
-    _pedidoCatalogo = prods || [];
-    guardarCacheLocalJson('jacaranda_prods_cache', _pedidoCatalogo, 86400000);
-    renderCatalogoPedido();
-  }).catch(function() {
-    renderCatalogoPedido();
-  });
+  return cargarCatalogoVenta('ped');
 }
 
 function prepararDatosNuevoPedido() {
@@ -12529,9 +12394,15 @@ function cargarListas() {
   mostrarLealtadEnCRM(false);
   document.getElementById('l-lealtad').style.display = lealtadSeleccionada ? 'block' : 'none';
   if (lealtadSeleccionada) cargarLealtad();
-  cargarListaProductos();
-  cargarListaFamiliasProducto();
-  cargarListaEmpaques();
+  var inventario = !!(window._permisos || {}).inv;
+  document.querySelectorAll('#listas .tab[data-inventario]').forEach(function(t) { t.hidden = !inventario; });
+  if (inventario) {
+    cargarListaProductos();
+    cargarListaFamiliasProducto();
+    cargarListaEmpaques();
+  } else if (document.querySelector('#listas .tab.active[data-inventario]')) {
+    return listTab('l-clientes');
+  }
   cargarListaClientes();
 }
 
@@ -13050,14 +12921,13 @@ function setConnecting() {
 var _efTotal = 0;
 var _corteVentas = [];
 var _corteCargaSeq = 0;
+var _corteGuardando = false;
 var _corteVistaLista = false;
 var _resumenCorteVista = null;
-var _totalVentasDia = 0;
 var _histVentas = [];
 var _histVentasCargaSeq = 0;
 var _histVentasCargando = false;
 var _histVentasPagina = 1, _histVentasConsulta = '', _histVentasResumen = null, _histVentasTimer = null;
-var _corteYaCerrado = false;
 var _corteActual = null;
 var _cortesCache = {};
 var _ultimoCorteRegistrado = null;
@@ -13115,15 +12985,6 @@ function resumenProductosVenta(v) {
   return partes.join(' · ');
 }
 
-function sumarPagoCorte(totales, metodo, monto, terminal) {
-  if (terminal === 'clip') totales.clip += monto;
-  else if (terminal === 'bbva') totales.bbva += monto;
-  else if (metodo === '01') totales.ef += monto;
-  else if (metodo === '03') totales.trans += monto;
-  else if (metodo === '04' || metodo === '28') totales.tar += monto;
-  else totales.tar += monto;
-}
-
 function corteFechaHoy() {
   document.getElementById('c-fecha').value = fechaHoyISO();
   cargarCorte();
@@ -13156,7 +13017,8 @@ function cargarCorte() {
   document.getElementById('c-cerrado-msg').style.display = 'none';
   _efTotal = null;
   document.getElementById('btn-corte').disabled = true;
-  document.getElementById('btn-imprimir-corte').disabled = true;
+  document.getElementById('btn-corte').textContent = 'Cargando turno…';
+  habilitarSalidaCorte(false);
   actualizarKpisCorte(null);
   ['c-total','c-tickets'].forEach(function(id) {
     document.getElementById(id).textContent = '--';
@@ -13168,7 +13030,6 @@ function cargarCorte() {
     var ventas = datos.ventas, resumen = datos.resumen;
     var campos = ['total_ventas_efectivo','total_ventas_tarjeta','total_ventas_transferencia','total_ventas_clip','total_ventas_bbva','total_ventas'];
     if (!Array.isArray(ventas) || resumen.fecha !== hoy || campos.some(function(k) { return resumen[k] == null || !Number.isFinite(Number(resumen[k])); })) throw new Error('Respuesta de corte incompleta');
-    var efTotal = 0, tarTotal = 0, transTotal = 0, clipTotal = 0, bbvaTotal = 0, totalGeneral = 0, tickets = 0;
     _corteVentas = ventas;
     var h = '';
     for (var i = 0; i < ventas.length; i++) {
@@ -13176,30 +13037,6 @@ function cargarCorte() {
       var tot = parseFloat(v.total) || 0;
       var met = etiquetaPagoVenta(v);
       var estado = v.estado === 'cancelada' ? ' <span class="badge bout">Cancelada</span>' : '';
-      if (v.estado !== 'cancelada') {
-        totalGeneral += tot; tickets++;
-        if (v.pagos && v.pagos.length > 1) {
-          for (var j = 0; j < v.pagos.length; j++) {
-            var pm2 = v.pagos[j].metodo_pago;
-            var pm2m = parseFloat(v.pagos[j].monto) || 0;
-            var parciales = {ef:0, tar:0, trans:0, clip:0, bbva:0};
-            sumarPagoCorte(parciales, pm2, pm2m, terminalPagoDetalle(v.pagos[j]));
-            efTotal += parciales.ef;
-            tarTotal += parciales.tar;
-            transTotal += parciales.trans;
-            clipTotal += parciales.clip;
-            bbvaTotal += parciales.bbva;
-          }
-        } else {
-          var t = {ef:0, tar:0, trans:0, clip:0, bbva:0};
-          sumarPagoCorte(t, v.metodo_pago, tot, terminalVenta(v));
-          efTotal += t.ef;
-          tarTotal += t.tar;
-          transTotal += t.trans;
-          clipTotal += t.clip;
-          bbvaTotal += t.bbva;
-        }
-      }
       var hora = v.fecha ? formatearInstanteOperacion(v.fecha, {hour:'2-digit',minute:'2-digit'}) : '';
       h += '<div class="srow" style="cursor:pointer" onclick="verTicket(' + v.id + ',' + (v.estado==='cancelada') + ')">';
       h += '<span class="corte-venta-detalle"><span>' + escHtml(v.folio) + ' &bull; ' + hora + ' &bull; ' + escHtml(met) + estado + '</span>';
@@ -13212,23 +13049,15 @@ function cargarCorte() {
     if (!h) h = '<p style="color:var(--mut);text-align:center;padding:.5rem;font-size:.85rem">Sin ventas en este turno</p>';
     document.getElementById('c-ventas-list').innerHTML = h;
     // El resumen del servidor es la fuente del cuadre, incluidos pagos divididos.
-    efTotal = Number(resumen.total_ventas_efectivo);
-    tarTotal = Number(resumen.total_ventas_tarjeta);
-    transTotal = Number(resumen.total_ventas_transferencia);
-    clipTotal = Number(resumen.total_ventas_clip);
-    bbvaTotal = Number(resumen.total_ventas_bbva);
-    totalGeneral = Number(resumen.total_ventas);
-    tickets = resumen.numero_ventas;
     actualizarKpisCorte(resumen);
-    document.getElementById('c-total').textContent = '$' + fmt(totalGeneral);
-    document.getElementById('c-tickets').textContent = tickets;
-    _efTotal = efTotal;
-    _totalVentasDia = totalGeneral;
+    document.getElementById('c-total').textContent = '$' + fmt(resumen.total_ventas);
+    document.getElementById('c-tickets').textContent = resumen.numero_ventas;
+    _efTotal = Number(resumen.total_ventas_efectivo);
     _resumenCorteVista = resumen;
     _corteVistaLista = true;
     mostrarResumenCorte(hoy, resumen);
     calcularDiferencia();
-    document.getElementById('btn-imprimir-corte').disabled = false;
+    habilitarSalidaCorte(!_corteGuardando);
     return true;
   }).catch(function(){
     if (seq !== _corteCargaSeq || version !== _versionSesion || fechaInput.value !== hoy) return false;
@@ -13239,7 +13068,8 @@ function cargarCorte() {
     _efTotal = null;
     calcularDiferencia();
     document.getElementById('btn-corte').disabled = true;
-    document.getElementById('btn-imprimir-corte').disabled = true;
+    document.getElementById('btn-corte').textContent = 'Turno sin verificar';
+    habilitarSalidaCorte(false);
     document.getElementById('c-ventas-list').innerHTML = '<p style="color:var(--mut);text-align:center;padding:.5rem;font-size:.85rem">Error al cargar ventas del turno</p>';
     return false;
   });
@@ -13252,6 +13082,12 @@ function cargarCorte() {
     hvfi.value = fechaDiasAntesISO(7);
   }
   return carga;
+}
+
+function habilitarSalidaCorte(lista) {
+  ['btn-imprimir-corte', 'btn-csv-corte', 'btn-wa-corte'].forEach(function(id) {
+    document.getElementById(id).disabled = !lista;
+  });
 }
 
 function actualizarKpisCorte(resumen) {
@@ -13277,7 +13113,6 @@ function textoFechaVentasCorte(fecha) {
 }
 
 function mostrarResumenCorte(fecha, r) {
-    _corteYaCerrado = false;
     _corteActual = r.corte || null;
     var msg = document.getElementById('c-cerrado-msg');
     var btn = document.getElementById('btn-corte');
@@ -13305,7 +13140,7 @@ function mostrarResumenCorte(fecha, r) {
       acciones.innerHTML = '';
       acciones.style.display = 'none';
     }
-    btn.disabled = !esHoy || r.entrega_efectivo_disponible !== true || Number(r.cobros_pendientes) > 0;
+    btn.disabled = _corteGuardando || !esHoy || !Number.isInteger(r.siguiente_turno) || r.entrega_efectivo_disponible !== true || Number(r.cobros_pendientes) > 0;
     btn.style.opacity = esHoy ? '1' : '.55';
     btn.textContent = esHoy ? 'Registrar corte · Turno ' + siguiente : 'Solo lectura: selecciona Hoy';
     if (esHoy && r.entrega_efectivo_disponible !== true) {
@@ -13316,39 +13151,6 @@ function mostrarResumenCorte(fecha, r) {
       msg.style.display = 'block';
       msg.textContent = r.cobros_pendientes + ' cobro(s) CLIP sin resolver. Consulta el pago en el historial antes de cerrar.';
     }
-}
-
-function cargarGastos(fecha) {
-  if (!puedeVerFinanzasCorte()) return Promise.resolve();
-  var totalEl = document.getElementById('c-gastos-total');
-  var numEl = document.getElementById('c-gastos-num');
-  var utilGastosEl = document.getElementById('c-util-gastos');
-  var listEl = document.getElementById('c-gastos-list');
-  if (!totalEl || !numEl || !utilGastosEl || !listEl) return Promise.resolve();
-  var q = fecha ? '?fecha=' + fecha : '';
-  api('GET', '/reportes/gastos-hoy' + q).then(function(g) {
-    totalEl.textContent = '$' + fmt(g.total_gastos);
-    numEl.textContent = g.numero_movimientos || g.numero_compras || 0;
-    utilGastosEl.textContent = '$' + fmt(g.total_gastos);
-    window._totalGastosDia = g.total_gastos;
-    actualizarUtilidad();
-    if (g.desglose.length) {
-      var h = '';
-      for (var i = 0; i < g.desglose.length; i++) {
-        var d = g.desglose[i];
-        var etiqueta = d.tipo === 'egreso' ? (d.categoria || 'egreso') : 'compra';
-        var detalle = d.tipo === 'egreso' ? (d.metodo_pago || '') : ((d.cantidad || 0) + ' pzas');
-        h += '<div class="srow"><span><strong>' + escHtml(d.concepto || d.ingrediente || 'Egreso') + '</strong><br><small style="color:var(--mut)">' + escHtml(etiqueta) + (detalle ? ' &bull; ' + escHtml(detalle) : '') + (d.hora ? ' &bull; ' + escHtml(d.hora) : '') + '</small></span>';
-        h += '<span>$' + fmt(d.total) + '</span></div>';
-      }
-      listEl.innerHTML = h;
-    } else {
-      listEl.innerHTML = '<p style="color:var(--mut);font-size:.83rem;text-align:center">Sin egresos hoy</p>';
-    }
-  }).catch(function(){
-    listEl.innerHTML = '<p style="color:var(--mut);font-size:.83rem;text-align:center">Error al cargar gastos</p>';
-    window._totalGastosDia = 0;
-  });
 }
 
 var _egresoOrigen = 'manual';
@@ -13500,7 +13302,6 @@ function guardarEgreso() {
     cargarResumenEgresosApi();
     cargarResguardo();
     cargarProveedoresEgresos();
-    cargarGastos(document.getElementById('c-fecha') ? document.getElementById('c-fecha').value : null);
   }).catch(function(e) {
     if (version !== _versionSesion) return;
     if (e.status >= 400 && e.status < 500) _egresoCapturaPendiente = null;
@@ -13900,7 +13701,6 @@ function guardarEdicionEgreso() {
     cargarResumenEgresosApi();
     cargarResguardo();
     cargarProveedoresEgresos();
-    cargarGastos(document.getElementById('c-fecha') ? document.getElementById('c-fecha').value : null);
   }).catch(function(e) { if (e.message !== 'Autorizacion cancelada') toast(e.message || 'Error al editar egreso', true); });
 }
 
@@ -13930,23 +13730,11 @@ async function anularEgreso(id) {
     cargarEgresos();
     cargarResumenEgresosApi();
     cargarResguardo();
-    cargarGastos(document.getElementById('c-fecha') ? document.getElementById('c-fecha').value : null);
   }).catch(function(e) { if (e.message !== 'Autorizacion cancelada') toast(e.message || 'Error al anular egreso', true); });
 }
 
 function borrarEgreso(id) {
   return anularEgreso(id);
-}
-
-function actualizarUtilidad() {
-  if (!puedeVerFinanzasCorte()) return;
-  var ventas = _totalVentasDia || 0;
-  var gastos = window._totalGastosDia || 0;
-  var util = ventas - gastos;
-  var el = document.getElementById('c-util-neta');
-  if (!el) return;
-  el.textContent = '$' + fmt(util);
-  el.style.color = util >= 0 ? 'var(--grn)' : '#b91c1c';
 }
 
 function calcularDiferencia() {
@@ -13995,7 +13783,7 @@ function corteGuardadoParaExportar() {
   return fechaISOOperacion(_corteActual.fecha) === fecha ? _corteActual : null;
 }
 
-function csvCorteGuardado(corte) {
+function csvCorte(corte) {
   var filas = [
     ['Corte', corte.id], ['Turno', corte.turno], ['Fecha', corte.fecha], ['Estado', corte.estado],
     ['Fondo inicial', corte.fondo_inicial], ['Efectivo', corte.total_ventas_efectivo],
@@ -14010,17 +13798,19 @@ function csvCorteGuardado(corte) {
       ['Recibido por (resguardo)', corte.recibido_por || 'Sin retiro']);
   }
   return 'Concepto,Valor\n' + filas.map(function(fila) {
-    return fila.map(function(valor) {
-      var texto = String(valor == null ? '' : valor);
-      if (/^[=+@-]/.test(texto) && !/^-?\d+(\.\d+)?$/.test(texto)) texto = "'" + texto;
-      return '"' + texto.replace(/"/g, '""') + '"';
-    }).join(',');
+    return fila.map(celdaCSVReporte).join(',');
   }).join('\n') + '\n';
 }
 
 function realizarCorte() {
   var boton = document.getElementById('btn-corte');
-  if (boton.disabled) return;
+  if (boton.disabled || _corteGuardando) return;
+  var resumen = _resumenCorteVista, version = _versionSesion;
+  if (!_corteVistaLista || !resumen || resumen.fecha !== fechaHoyISO()
+      || resumen.fecha !== document.getElementById('c-fecha').value || !Number.isInteger(resumen.siguiente_turno)) {
+    toast('Actualiza el corte antes de registrar', true);
+    return;
+  }
   if (_ventasPendientes.length || _ventasLegacyRevision.length) {
     toast('Sincroniza o revisa las ventas de este dispositivo antes de cerrar caja', true);
     return;
@@ -14031,8 +13821,12 @@ function realizarCorte() {
   var entrega;
   try { entrega = datosEntregaCorte('c', real); }
   catch (e) { toast(e.message, true); return; }
+  _corteGuardando = true;
   boton.disabled = true;
-  api('POST', '/punto-de-venta/corte-caja', {
+  boton.textContent = 'Registrando corte…';
+  habilitarSalidaCorte(false);
+  return api('POST', '/punto-de-venta/corte-caja', {
+    turno_esperado: {fecha: resumen.fecha, numero: resumen.siguiente_turno},
     fondo_inicial: fondo,
     efectivo_real: real,
     retiros: entrega.retiros,
@@ -14040,6 +13834,8 @@ function realizarCorte() {
     recibido_por: entrega.recibido_por,
     notas: document.getElementById('c-notas').value.trim() || null
   }).then(function(corte) {
+    if (version !== _versionSesion) return;
+    _corteGuardando = false;
     var dif = parseFloat(corte.diferencia) || 0;
     _ultimoCorteRegistrado = corte;
     _corteActual = corte;
@@ -14048,19 +13844,38 @@ function realizarCorte() {
     document.getElementById('corte-registrado-mensaje').textContent =
       'Diferencia: $' + fmt(dif) + '. Retiro: $' + fmt(corte.retiros) + '. Fondo siguiente: $' + fmt(corte.fondo_entregado) + '.';
     document.getElementById('modal-corte-registrado').classList.add('on');
-    document.getElementById('c-fondo').value = corte.fondo_entregado;
-    delete document.getElementById('c-fondo').dataset.editado;
-    document.getElementById('c-real').value = '';
-    document.getElementById('c-recibido-por').value = '';
-    document.getElementById('c-notas').value = '';
-    document.getElementById('c-fondo-entregado').value = corte.fondo_entregado;
-    delete document.getElementById('c-fondo-entregado').dataset.editado;
-    calcularDiferencia();
-    cargarCorte();
-  }).catch(function(e) {
-    boton.disabled = false;
+    limpiarConteoCorte(corte.fondo_entregado);
+    return cargarCorte();
+  }, function(e) {
+    if (version !== _versionSesion) return;
+    _corteGuardando = false;
+    if (!e.status || e.status === 409 || e.status === 408 || e.status >= 500 || resumen !== _resumenCorteVista) {
+      // La petición pudo haberse guardado. No arrastrar el retiro a otro turno.
+      limpiarConteoCorte();
+      boton.textContent = 'Verificando corte…';
+      return cargarCorte().then(function() {
+        if (version !== _versionSesion || resumen.fecha !== document.getElementById('c-fecha').value) return;
+        var msg = document.getElementById('c-cerrado-msg');
+        msg.textContent = 'Revisa el turno ' + resumen.siguiente_turno + ' en el historial antes de repetir el corte. ' + (msg.style.display === 'none' ? '' : msg.textContent);
+        msg.style.display = 'block';
+      });
+    }
+    mostrarResumenCorte(resumen.fecha, resumen);
+    habilitarSalidaCorte(true);
     toast(e.message || 'Error al registrar corte', true);
   });
+}
+
+function limpiarConteoCorte(fondo) {
+  ['c-real', 'c-recibido-por', 'c-notas'].forEach(function(id) {
+    document.getElementById(id).value = '';
+  });
+  ['c-fondo', 'c-fondo-entregado'].forEach(function(id) {
+    var campo = document.getElementById(id);
+    campo.value = fondo == null ? campo.defaultValue : fondo;
+    delete campo.dataset.editado;
+  });
+  calcularDiferencia();
 }
 
 // ─── Clientes ────────────────────────────────────────────────────
@@ -14234,42 +14049,6 @@ function montoMensualGastoFijo(g) {
   return m;
 }
 
-function cargarGastosFijos() {
-  if (!puedeVerFinanzasCorte()) return Promise.resolve();
-  var listEl = document.getElementById('c-gastos-fijos-list');
-  var totalBox = document.getElementById('c-gastos-fijos-total');
-  if (!listEl || !totalBox) return Promise.resolve();
-  api('GET', '/egresos/gastos-fijos').then(function(gastos) {
-    if (!gastos.length) {
-      listEl.innerHTML = '<p style="color:var(--mut);font-size:.83rem;text-align:center">Sin gastos fijos. Agrega renta, luz, etc.</p>';
-      totalBox.style.display = 'none';
-      return;
-    }
-    var h = '';
-    var total = 0;
-    for (var i = 0; i < gastos.length; i++) {
-      var g = gastos[i];
-      var m = montoMensualGastoFijo(g);
-      total += m;
-      h += '<div class="srow">';
-      h += '<span>' + escHtml(g.concepto) + ' <span style="font-size:.72rem;color:var(--mut)">(' + escHtml(g.periodicidad) + ')</span></span>';
-      h += '<span style="display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;justify-content:flex-end">';
-      h += '<span style="color:#b91c1c;font-weight:600">$' + fmt(g.monto) + '</span>';
-      h += actionBtn('Editar', '&#9998;', 'editarGasto(' + g.id + ',' + jsArg(g.concepto) + ',' + g.monto + ',' + jsArg(g.periodicidad) + ',' + jsArg(g.notas || '') + ',' + jsArg(g.categoria || 'servicio') + ',' + jsArg(g.metodo_pago || 'transferencia') + ',' + jsArg(g.proveedor || '') + ',' + (g.dia_pago || 0) + ')');
-      h += actionBtn('Anular', '&times;', 'eliminarGasto(' + g.id + ')', 'danger');
-      h += '</span></div>';
-    }
-    listEl.innerHTML = h;
-    totalBox.style.display = 'block';
-    var totalEl = document.getElementById('c-gf-total');
-    var diarioEl = document.getElementById('c-gf-diario');
-    if (totalEl) totalEl.textContent = '$' + fmt(total);
-    if (diarioEl) diarioEl.textContent = '$' + fmt(total / 30);
-  }).catch(function() {
-    listEl.innerHTML = '<p style="color:var(--mut);font-size:.83rem">Error al cargar</p>';
-  });
-}
-
 function cargarGastosFijosEgresos() {
   var listEl = document.getElementById('eg-gastos-fijos-list');
   var resumenEl = document.getElementById('eg-gastos-fijos-resumen');
@@ -14365,7 +14144,6 @@ function guardarGasto() {
   req.then(function() {
     toast('Gasto guardado');
     cerrarModal('modal-gasto');
-    cargarGastosFijos();
     cargarGastosFijosEgresos();
     cargarResumenEgresosApi();
     cargarProveedoresEgresos();
@@ -14395,68 +14173,9 @@ async function eliminarGasto(id) {
   if (!ok) return;
   apiProtegida('POST', '/egresos/gastos-fijos/' + id + '/anular', {motivo: motivo}, 'anular gasto fijo').then(function() {
     toast('Gasto fijo anulado');
-    cargarGastosFijos();
     cargarGastosFijosEgresos();
     cargarResumenEgresosApi();
   }).catch(function(e) { toast(e.message || 'Error', true); });
-}
-
-// ─── Punto de equilibrio ─────────────────────────────────────────
-function cargarPuntoEquilibrioCorte() {
-  if (!puedeVerFinanzasCorte()) return Promise.resolve();
-  var el = document.getElementById('c-punto-eq');
-  if (!el) return Promise.resolve();
-  Promise.all([
-    api('GET', '/punto-de-venta/gastos-fijos'),
-    api('GET', '/reportes/ventas-por-dia?dias=30')
-  ]).then(function(res) {
-    var gastos = res[0], ventas = res[1];
-    // Calculate monthly fixed costs
-    var costoMensual = 0;
-    for (var i = 0; i < gastos.length; i++) {
-      var g = gastos[i];
-      if (g.periodicidad === 'quincenal') costoMensual += g.monto * 2;
-      else if (g.periodicidad === 'semanal') costoMensual += g.monto * 4.33;
-      else costoMensual += g.monto;
-    }
-    // Calculate daily average from last 30 days (excluding zero days)
-    var diasConVenta = 0, totalVentas = 0;
-    for (var j = 0; j < ventas.length; j++) {
-      if (ventas[j].total > 0) { diasConVenta++; totalVentas += ventas[j].total; }
-    }
-    var promDiario = diasConVenta > 0 ? totalVentas / diasConVenta : 0;
-    var costoDiario = costoMensual / 30;
-    var ventasMes = promDiario * 30;
-    if (!gastos.length) {
-      el.innerHTML = '<p style="color:var(--mut);font-size:.83rem;text-align:center">Agrega gastos fijos para calcular</p>';
-      return;
-    }
-    var pct = ventasMes > 0 ? (costoMensual / ventasMes * 100) : 0;
-    var superavit = ventasMes - costoMensual;
-    var diasParaCubrir = promDiario > 0 ? Math.ceil(costoMensual / promDiario) : 0;
-    var barColor = pct >= 100 ? '#ef4444' : pct >= 80 ? '#f59e0b' : '#10b981';
-    var barW = Math.min(pct, 100);
-    var h = '';
-    h += '<div style="margin-bottom:.6rem">';
-    h += '<div style="display:flex;justify-content:space-between;font-size:.78rem;margin-bottom:.3rem"><span>Gastos fijos</span><span>Ventas promedio (30d)</span></div>';
-    h += '<div style="background:#f0e8e5;border-radius:6px;height:18px;overflow:hidden;position:relative">';
-    h += '<div style="background:' + barColor + ';height:100%;width:' + barW + '%;border-radius:6px;transition:width .5s"></div>';
-    h += '</div>';
-    h += '<div style="display:flex;justify-content:space-between;font-size:.72rem;color:var(--mut);margin-top:.2rem"><span>$' + fmt(costoMensual) + '/mes</span><span>$' + fmt(ventasMes) + '/mes</span></div>';
-    h += '</div>';
-    h += '<div class="srow"><span>Promedio diario de ventas</span><span class="green">$' + fmt(promDiario) + '</span></div>';
-    h += '<div class="srow"><span>Costo fijo diario</span><span style="color:#b91c1c">$' + fmt(costoDiario) + '</span></div>';
-    if (diasParaCubrir > 0) {
-      h += '<div class="srow"><span>D\u00edas para cubrir gastos</span><span style="font-weight:700">' + diasParaCubrir + ' de 30</span></div>';
-    }
-    h += '<div class="srow" style="border-top:2px solid var(--brd);padding-top:.5rem;margin-top:.3rem">';
-    h += '<span style="font-weight:700">' + (superavit >= 0 ? 'Margen despu\u00e9s de fijos' : 'D\u00e9ficit mensual') + '</span>';
-    h += '<span style="font-weight:700;color:' + (superavit >= 0 ? 'var(--grn)' : '#ef4444') + '">$' + fmt(Math.abs(superavit)) + '</span>';
-    h += '</div>';
-    el.innerHTML = h;
-  }).catch(function() {
-    el.innerHTML = '<p style="color:var(--mut);font-size:.83rem;text-align:center">Error al calcular</p>';
-  });
 }
 
 // ─── Historial cortes ────────────────────────────────────────────
@@ -14490,25 +14209,19 @@ function cargarHistorialCortes() {
       return;
     }
     _cortesCache = {};
-    var h = '<table class="tbl"><tr><th>Turno</th><th>Fecha y hora</th><th>Estado</th><th>Ventas</th><th>Tickets</th><th>Efectivo</th><th>Diferencia</th><th class="actions-th">Acciones</th></tr>';
+    var h = '';
     for (var i = 0; i < cortes.length; i++) {
       var c = cortes[i];
       _cortesCache[c.id] = c;
       var f = formatearInstanteOperacion(c.fecha, {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
       var dif = parseFloat(c.diferencia) || 0;
-      var difColor = Math.abs(dif) < 1 ? 'var(--grn)' : '#b91c1c';
-      h += '<tr>';
-      h += '<td>' + (c.turno ? 'Turno ' + c.turno : '-') + '</td>';
-      h += '<td>' + f + '</td>';
-      h += '<td>' + etiquetaEstadoCorte(c) + '</td>';
-      h += '<td class="green">$' + fmt(c.total_ventas) + '</td>';
-      h += '<td>' + c.numero_ventas + '</td>';
-      h += '<td>$' + fmt(c.total_ventas_efectivo) + '</td>';
-      h += '<td style="color:' + difColor + ';font-weight:600">$' + fmt(dif) + '</td>';
-      h += '<td class="actions-cell"><div class="action-buttons corte-actions">' + botonesCorte(c) + '</div></td>';
-      h += '</tr>';
+      h += '<article class="corte-registro"><div><strong>Turno ' + (c.turno || '—') + '</strong> '
+        + etiquetaEstadoCorte(c) + '<small>' + f + '</small></div>'
+        + '<div><small>Ventas · ' + c.numero_ventas + (c.numero_ventas === 1 ? ' ticket' : ' tickets') + '</small>$' + fmt(c.total_ventas) + '</div>'
+        + '<div><small>Efectivo</small>$' + fmt(c.total_ventas_efectivo) + '</div>'
+        + '<div><small>Diferencia</small><strong style="color:' + (dif === 0 ? 'var(--grn)' : '#b91c1c') + '">$' + fmt(dif) + '</strong></div>'
+        + '<div class="action-buttons corte-actions">' + botonesCorte(c) + '</div></article>';
     }
-    h += '</table>';
     document.getElementById('c-historial').innerHTML = h;
   }).catch(function() {
     document.getElementById('c-historial').innerHTML = '<p style="color:var(--mut);font-size:.83rem">Error al cargar</p>';
@@ -14712,36 +14425,21 @@ function consultarPagoPendiente(id, boton) {
 }
 
 function exportarCorteCSV() {
-  var fecha = document.getElementById('c-fecha').value || fechaHoyISO();
-  var guardado = corteGuardadoParaExportar();
-  if (guardado) {
-    _descargarCSV('corte_' + fecha + '_turno_' + guardado.turno + '.csv', csvCorteGuardado(guardado));
-    return;
+  var corte;
+  try { corte = corteActualParaCompartir(); }
+  catch (e) { toast(e.message, true); return; }
+  var nombre = 'corte_' + document.getElementById('c-fecha').value;
+  var csv = csvCorte(corte);
+  if (corte.id) nombre += '_turno_' + corte.turno;
+  else {
+    csv += '\nDetalle de ventas\nFolio,Hora,Metodo,Referencia,Productos,Total,Estado\n';
+    _corteVentas.forEach(function(v) {
+      var hora = v.fecha ? formatearInstanteOperacion(v.fecha, {hour:'2-digit',minute:'2-digit'}) : '';
+      csv += [v.folio, hora, etiquetaPagoVenta(v), referenciaPagoVenta(v), resumenProductosVenta(v),
+        Number(v.total).toFixed(2), v.estado].map(celdaCSVReporte).join(',') + '\n';
+    });
   }
-  var csv = 'Corte de Caja - ' + fecha + '\n\n';
-  csv += 'Concepto,Monto\n';
-  csv += 'Efectivo,' + (document.getElementById('c-total-ef').textContent.replace('$','').replace(/,/g,'')) + '\n';
-  csv += 'Otra tarjeta,' + (document.getElementById('c-total-tar').textContent.replace('$','').replace(/,/g,'')) + '\n';
-  csv += 'CLIP,' + (document.getElementById('c-total-clip').textContent.replace('$','').replace(/,/g,'')) + '\n';
-  csv += 'BBVA,' + (document.getElementById('c-total-bbva').textContent.replace('$','').replace(/,/g,'')) + '\n';
-  csv += 'Transferencia,' + (document.getElementById('c-total-trans').textContent.replace('$','').replace(/,/g,'')) + '\n';
-  csv += 'Total Ventas,' + (document.getElementById('c-total').textContent.replace('$','').replace(/,/g,'')) + '\n';
-  csv += 'Tickets,' + document.getElementById('c-tickets').textContent + '\n';
-  if (document.getElementById('c-retiro').value !== '') {
-    csv += 'Retiro a resguardo,' + document.getElementById('c-retiro').value + '\n';
-    csv += 'Fondo entregado al siguiente turno,' + document.getElementById('c-fondo-entregado').value + '\n';
-    var recibido = textoTicketTermico(document.getElementById('c-recibido-por').value);
-    if (/^[=+@-]/.test(recibido)) recibido = "'" + recibido;
-    csv += 'Recibido por (resguardo),"' + recibido.replace(/"/g, '""') + '"\n';
-  }
-  csv += '\nDetalle de ventas\n';
-  csv += 'Folio,Hora,Metodo,Referencia,Productos,Total,Estado\n';
-  for (var i = 0; i < _corteVentas.length; i++) {
-    var v = _corteVentas[i];
-    var hora = v.fecha ? formatearInstanteOperacion(v.fecha, {hour:'2-digit',minute:'2-digit'}) : '';
-    csv += v.folio + ',' + hora + ',"' + etiquetaPagoVenta(v).replace(/"/g,'""') + '","' + referenciaPagoVenta(v).replace(/"/g,'""') + '","' + resumenProductosVenta(v).replace(/"/g,'""') + '",' + (parseFloat(v.total)||0).toFixed(2) + ',' + v.estado + '\n';
-  }
-  _descargarCSV('corte_' + fecha + '.csv', csv);
+  _descargarCSV(nombre + '.csv', csv);
 }
 
 function textoCorteParaWhatsApp(corte) {
@@ -14841,8 +14539,10 @@ function cargarDashboard() {
   // Week-over-week comparison
   deferDashboard(cargarComparativoSemanal, 120);
 
-  // Employee dashboard
-  deferDashboard(cargarDashEmpleados, 1200);
+  var permisos = window._permisos || {};
+  var equipo = ['administrador','gerente','contador'].includes(String(_userRole).toLowerCase());
+  document.getElementById('d-equipo').hidden = !equipo;
+  if (equipo) deferDashboard(cargarDashEmpleados, 1200);
 
   // Advanced dashboard (charts, projections, VIP)
   deferDashboard(cargarDashAvanzado, 500);
@@ -14862,8 +14562,8 @@ function cargarDashboard() {
     document.getElementById('d-top-prod').innerHTML = '<div class="srow" style="color:var(--mut)"><span>Sin ventas este mes</span></div>';
   }); }, 300);
 
-  // Load today's pedidos for dashboard
-  deferDashboard(function() { dashGet('/pedidos/hoy').then(function(peds) {
+  document.getElementById('d-ped-hoy').closest('.card').hidden = !permisos.ped;
+  if (permisos.ped) deferDashboard(function() { dashGet('/pedidos/hoy').then(function(peds) {
     var h = '';
     var estadoClase = {recibido:'bpend',confirmado:'bconf',en_preparacion:'bprep',listo:'blist',entregado:'bok'};
     var estadoNombre = {recibido:'Recibido',confirmado:'Confirmado',en_preparacion:'Preparando',listo:'Listo',entregado:'Entregado'};
@@ -14875,9 +14575,10 @@ function cargarDashboard() {
     if (h) document.getElementById('d-ped-hoy').innerHTML = h;
   }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 250);
 
-  // Load inventory for dashboard
-  var alertas = '';
-  deferDashboard(function() { dashGet('/inventario/productos').then(function(prods) {
+  document.getElementById('d-inv').closest('.card').hidden = !permisos.inv;
+  document.getElementById('d-caducidad-section').style.display = 'none';
+  if (permisos.inv) deferDashboard(function() { dashGet('/inventario/productos').then(function(prods) {
+    var alertas = '', lowCount = 0;
     // Sort: agotado first, then bajo, then OK
     prods.sort(function(a, b) {
       var sa = parseFloat(a.stock_actual) || 0, ma = parseFloat(a.stock_minimo) || 0;
@@ -14893,44 +14594,42 @@ function cargarDashboard() {
       var stock = parseFloat(p.stock_actual) || 0;
       var min = parseFloat(p.stock_minimo) || 0;
       var cls = stock <= 0 ? 'bout' : (min > 0 && stock <= min) ? 'blow' : 'bok';
-      h += '<div class="srow" data-name="' + p.nombre.toLowerCase() + '"><span>' + p.nombre + '</span><span class="badge ' + cls + '">' + Math.round(stock) + ' pzas</span></div>';
-      if (stock <= 0) {
-        alertas += '<div class="srow"><span>' + p.nombre + '</span><span class="badge bout">Agotado</span></div>';
+      h += '<div class="srow" data-name="' + escHtml(p.nombre.toLowerCase()) + '"><span>' + escHtml(p.nombre) + '</span><span class="badge ' + cls + '">' + Math.round(stock) + ' pzas</span></div>';
+      if (cls !== 'bok') lowCount++;
+      if (stock < 0 || stock > 10000) {
+        alertas += '<div class="srow"><span>' + dashAction('Stock raro: ' + p.nombre, "go('inv')") + '</span><span class="badge bout">' + fmt(stock) + '</span></div>';
+      } else if (stock <= 0) {
+        alertas += '<div class="srow"><span>' + escHtml(p.nombre) + '</span><span class="badge bout">Agotado</span></div>';
       } else if (min > 0 && stock <= min) {
-        alertas += '<div class="srow"><span>' + p.nombre + '</span><span class="badge blow">Stock bajo (' + Math.round(stock) + ' pzas)</span></div>';
+        alertas += '<div class="srow"><span>' + escHtml(p.nombre) + '</span><span class="badge blow">Stock bajo (' + Math.round(stock) + ' pzas)</span></div>';
       }
     }
     if (h) document.getElementById('d-inv').innerHTML = h;
     renderDashAlertas(alertas);
     // Update inventory badge
-    var lowCount = 0;
-    for (var j = 0; j < prods.length; j++) {
-      var sp = parseFloat(prods[j].stock_actual) || 0;
-      var mp = parseFloat(prods[j].stock_minimo) || 0;
-      if (sp <= 0 || (mp > 0 && sp <= mp)) lowCount++;
-    }
     var invBadge = document.getElementById('inv-badge');
     if (lowCount > 0) { invBadge.textContent = lowCount; invBadge.style.display = ''; }
     else { invBadge.style.display = 'none'; }
   }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 450);
-  // Also check ingredients
-  deferDashboard(function() { dashGet('/inventario/ingredientes').then(function(ings) {
+  if (permisos.inv) deferDashboard(function() { dashGet('/inventario/ingredientes').then(function(ings) {
     var a = '';
     for (var i = 0; i < ings.length; i++) {
       var ing = ings[i];
       var stock = parseFloat(ing.stock_actual) || 0;
       var min = parseFloat(ing.stock_minimo) || 0;
-      if (stock > 0 && stock <= min) {
-        a += '<div class="srow"><span>' + ing.nombre + '</span><span class="badge blow">Bajo (' + stock.toFixed(1) + ' ' + (ing.unidad_medida||'') + ')</span></div>';
+      if (min <= 0) {
+        a += '<div class="srow"><span>' + dashAction('Ingrediente sin stock mínimo: ' + ing.nombre, "go('inv')") + '</span><span class="badge blow">Configurar</span></div>';
+      } else if (stock > 0 && stock <= min) {
+        a += '<div class="srow"><span>' + escHtml(ing.nombre) + '</span><span class="badge blow">Bajo (' + stock.toFixed(1) + ' ' + (ing.unidad_medida||'') + ')</span></div>';
       } else if (stock <= 0 && min > 0) {
-        a += '<div class="srow"><span>' + ing.nombre + '</span><span class="badge bout">Sin stock</span></div>';
+        a += '<div class="srow"><span>' + escHtml(ing.nombre) + '</span><span class="badge bout">Sin stock</span></div>';
       }
     }
     renderDashAlertas(a);
   }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 650);
 
   // Alertas de caducidad (dentro del card de alertas)
-  deferDashboard(function() { dashGet('/reportes/alertas-caducidad?dias=7').then(function(items) {
+  if (permisos.inv) deferDashboard(function() { dashGet('/reportes/alertas-caducidad?dias=7').then(function(items) {
     var section = document.getElementById('d-caducidad-section');
     var el = document.getElementById('d-caducidad');
     if (!items.length || !section || !el) return;
@@ -14940,7 +14639,7 @@ function cargarDashboard() {
       var it = items[i];
       var cls = it.vencido ? 'bout' : it.dias_restantes <= 2 ? 'blow' : 'bok';
       var txt = it.vencido ? 'Vencido' : it.dias_restantes + ' d\u00edas';
-      h += '<div class="srow"><span>' + it.ingrediente + ' (Lote: ' + it.numero_lote + ')</span><span class="badge ' + cls + '">' + txt + '</span></div>';
+      h += '<div class="srow"><span>' + escHtml(it.ingrediente) + ' (Lote: ' + escHtml(String(it.numero_lote)) + ')</span><span class="badge ' + cls + '">' + txt + '</span></div>';
     }
     el.innerHTML = h;
   }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 900);
@@ -14985,98 +14684,20 @@ function cargarDashboard() {
     });
   }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 1000);
 
-  deferDashboard(cargarAlertasPracticas, 1400);
+  if (permisos.pos && permisos.corte) deferDashboard(function() {
+    dashGet('/punto-de-venta/ventas?fecha_inicio=' + fin + '&fecha_fin=' + fin).then(function(ventas) {
+      var canceladas = ventas.filter(function(v) { return v.estado === 'cancelada'; });
+      if (canceladas.length) {
+        renderDashAlertas('<div class="srow"><span>' + dashAction('Ventas canceladas hoy: ' + canceladas.length, "go('corte')") + '</span><span class="badge bout">Revisar</span></div>');
+      }
+    }).catch(function(e) { console.warn('Error cargando cancelaciones:', e); });
+  }, 1400);
 
   // La predicci&oacute;n operativa vive en la pantalla Predicci&oacute;n; se evita duplicar Pron&oacute;stico aqu&iacute;.
 }
 
 function dashAction(label, targetFn) {
   return '<a href="#" onclick="' + targetFn + ';return false" style="color:var(--v);text-decoration:none;font-weight:600">' + escHtml(label) + '</a>';
-}
-
-function cargarAlertasPracticas() {
-  var hoy = fechaHoyISO();
-  Promise.all([
-    dashGet('/inventario/productos'),
-    dashGet('/inventario/ingredientes'),
-    dashGet('/recetas/'),
-    dashGet('/punto-de-venta/ventas?fecha_inicio=' + hoy + '&fecha_fin=' + hoy),
-  ]).then(function(res) {
-    var prods = res[0] || [];
-    var ings = res[1] || [];
-    var recetas = res[2] || [];
-    var ventas = res[3] || [];
-    var recetaPorProducto = {};
-    var a = '';
-
-    for (var r = 0; r < recetas.length; r++) {
-      if (recetas[r].producto_id) recetaPorProducto[recetas[r].producto_id] = true;
-    }
-
-    for (var i = 0; i < prods.length; i++) {
-      var p = prods[i];
-      var stock = parseFloat(p.stock_actual) || 0;
-      if (stock < 0 || stock > 10000) {
-        a += '<div class="srow"><span>' + dashAction('Stock raro: ' + p.nombre, "go('inv')") + '</span><span class="badge bout">' + fmt(stock) + '</span></div>';
-      }
-    }
-
-    for (var j = 0; j < ings.length; j++) {
-      var ing = ings[j];
-      var min = parseFloat(ing.stock_minimo) || 0;
-      if (min <= 0) {
-        a += '<div class="srow"><span>' + dashAction('Ingrediente sin stock mínimo: ' + ing.nombre, "go('inv')") + '</span><span class="badge blow">Configurar</span></div>';
-      }
-    }
-
-    var canceladas = ventas.filter(function(v) { return v.estado === 'cancelada'; });
-    if (canceladas.length) {
-      a += '<div class="srow"><span>' + dashAction('Ventas canceladas hoy: ' + canceladas.length, "go('corte')") + '</span><span class="badge bout">Revisar</span></div>';
-    }
-
-    if (a) renderDashAlertas(a);
-  }).catch(function(e){ console.warn('Error cargando alertas prácticas:', e); });
-}
-
-function cargarPronosticoHero() {
-  if (moduloDesactivado('prod')) {
-    var card = document.getElementById('d-ai-card');
-    if (card) card.style.display = 'none';
-    return;
-  }
-  var totalEl = document.getElementById('d-ai-total');
-  var itemsEl = document.getElementById('d-ai-items');
-  if (!totalEl || !itemsEl) return;
-  dashGet('/reportes/pronostico-produccion').then(function(items) {
-    if (!items || !items.length) {
-      totalEl.textContent = 'Sin datos de ventas a\u00fan';
-      itemsEl.innerHTML = '';
-      return;
-    }
-    var hornear = items.filter(function(p) { return p.sugerido_hornear > 0; });
-    if (!hornear.length) {
-      totalEl.innerHTML = '';
-      itemsEl.innerHTML = '<div class="ah-empty">\u2705 Stock suficiente para hoy</div>';
-      return;
-    }
-    hornear.sort(function(a,b){ return b.sugerido_hornear - a.sugerido_hornear; });
-    var total = 0;
-    for (var i = 0; i < hornear.length; i++) total += hornear[i].sugerido_hornear;
-    totalEl.innerHTML = '<strong>' + total + '</strong> pzas en <strong>' + hornear.length + '</strong> productos';
-    var h = '';
-    var maxItems = Math.min(hornear.length, 8);
-    for (var j = 0; j < maxItems; j++) {
-      var p = hornear[j];
-      h += '<div class="ai-chip"><span class="ac-qty">' + p.sugerido_hornear + '</span><span class="ac-name">' + (p.nombre || '') + '</span></div>';
-    }
-    if (hornear.length > maxItems) {
-      h += '<div class="ai-chip" style="justify-content:center;align-items:center;color:var(--mut);font-size:.75rem"><span>+' + (hornear.length - maxItems) + ' m\u00e1s</span></div>';
-    }
-    itemsEl.innerHTML = h;
-  }).catch(function(){
-    totalEl.textContent = 'No disponible';
-    itemsEl.innerHTML = '';
-  });
 }
 
 // ─── Sparklines + deltas ────────────────────────────────────────────
@@ -15789,7 +15410,7 @@ function cargarPuntoEquilibrio() {
     h += '</div>';
     h += '<div class="card"><h3>Costos fijos mensuales</h3>';
     h += '<div class="conta-row"><span class="cr-label">Gastos fijos</span><span class="cr-val">$' + fmt(r.costos_fijos_mensuales - r.nomina_mensual) + '</span></div>';
-    h += '<div class="conta-row"><span class="cr-label">N\u00f3mina</span><span class="cr-val">$' + fmt(r.nomina_mensual) + '</span></div>';
+    h += '<div class="conta-row"><span class="cr-label">N\u00f3mina estimada (30 d\u00edas)</span><span class="cr-val">$' + fmt(r.nomina_mensual) + '</span></div>';
     h += '<div class="conta-row total"><span class="cr-label">Total mensual</span><span class="cr-val">$' + fmt(r.costos_fijos_mensuales) + '</span></div>';
     h += '</div></div>';
     if (r.es_rentable) {
@@ -17784,13 +17405,19 @@ function mostrarInicioGuardado(u) {
   if (!document.getElementById(tab)) tab = u ? moduloInicioUsuario(u) : 'dash';
   activarPagina(tab);
   if (u && tab === 'pos') {
-    var cached = leerCacheLocalJson('jacaranda_prods_cache', 86400000);
+    var cached = catalogoGuardado();
     if (cached) {
       _offline = true;
       actualizarBannerOffline();
       renderPOSFromData(cached);
     }
   }
+}
+
+function catalogoGuardado() {
+  var cache = leerCacheLocalJson('jacaranda_prods_cache', 86400000);
+  return cache && _currentUser && cache.usuario === _currentUser.id && Array.isArray(cache.productos)
+    ? cache.productos : null;
 }
 
 function aplicarPostLogin(u, opciones) {
@@ -17805,8 +17432,10 @@ function aplicarPostLogin(u, opciones) {
     if (!opciones || !opciones.conservarVista || !anterior || String(anterior.id) !== String(u.id)) restorePosDraft(u);
     var tab = activa && puedeVerModuloUsuario(u, activa.id) ? activa.id : pantallaInicialUsuario(u);
     go(tab);
-    iniciarPollPedidos();
-    if (tab !== 'ped') deferDashboard(function() { if (TOKEN) cargarPedidos({silenciosa: true}); }, 2500);
+    if (puedeVerModuloUsuario(u, 'ped')) {
+      iniciarPollPedidos();
+      if (tab !== 'ped') deferDashboard(function() { if (TOKEN) cargarPedidos({silenciosa: true}); }, 2500);
+    }
     recuperarVentasIndexedDB().then(function() {
       if (_ultimaRecuperacionVentasCompleta) actualizarPropietarioColasVentas();
       if (_ventasPendientes.length) sincronizarVentas();
@@ -17848,8 +17477,9 @@ function postLogin(usuario, opciones) {
 }
 
 function aplicarPermisosModulos(permisos) {
-  // Store for checking edit vs view
-  window._permisos = permisos;
+  window._permisos = Object.fromEntries(Object.entries(permisos).filter(function(entry) {
+    return entry[1] === 'ver' || entry[1] === 'editar';
+  }));
   actualizarVisibilidadModulos();
 }
 
@@ -18266,7 +17896,7 @@ function cargarUsuarios() {
       h += '<td><span class="badge ' + cls + '">' + txt + '</span></td>';
       h += '<td class="actions-cell"><div class="action-buttons">';
       h += actionBtn('Editar', '&#9998;', 'editarUsuario(' + u.id + ')');
-      h += actionBtn('Permisos', '&#128274;', 'editarPermisos(' + u.id + ',' + jsArg(u.nombre) + ',' + jsArg(u.rol) + ')');
+      h += actionBtn('Permisos', '&#128274;', 'editarPermisos(' + u.id + ')');
       h += actionBtn(u.activo ? 'Desactivar' : 'Activar', '&#9940;', 'toggleUsuario(' + u.id + ')', u.activo ? 'danger' : '');
       h += actionBtn('Contraseña', '&#128273;', 'resetPassword(' + u.id + ',' + jsArg(u.nombre) + ')');
       h += '</div></td></tr>';
@@ -18361,46 +17991,53 @@ function guardarNuevoUsuario() {
   });
 }
 
-function editarPermisos(userId, nombre, rol) {
+function editarPermisos(userId) {
+  var user = _usuariosActuales.find(function(u) { return u.id === userId; });
+  if (!user || !esAdminActual() || document.getElementById('up-guardar').disabled) return;
   _editPermsUserId = userId;
-  document.getElementById('up-nombre').textContent = 'Permisos — ' + nombre;
-  // Load current user permissions
-  api('GET', '/auth/usuarios').then(function(users) {
-    var user = users.find(function(u) { return u.id === userId; });
-    if (!user) return;
-    var perms = user.permisos_modulos || {};
-    var mods = ['dash','pos','cafeteria','ped','inv','corte','egresos','rep','listas','prod','conta','iapg','cofepris','compras','sucursales','merma','calidad','crm','kpis','fiscal','auditoria','ejecutivo','deliveryp','papelera','backup','usuarios'];
-    var h = '';
-    for (var i = 0; i < mods.length; i++) {
-      var m = mods[i];
-      if (moduloDesactivado(m)) continue;
-      var cur = perms[m] || 'oculto';
-      h += '<div style="display:flex;align-items:center;justify-content:space-between;padding:.4rem 0;border-bottom:1px solid #f0e8e5">';
-      h += '<span style="font-weight:500;font-size:.85rem">' + (_moduloNombres[m]||m) + '</span>';
-      h += '<select data-mod="' + m + '" style="padding:.3rem .5rem;border:1px solid var(--brd);border-radius:8px;font-size:.82rem">';
-      h += '<option value="oculto"' + (cur==='oculto'?' selected':'') + '>Oculto</option>';
-      h += '<option value="ver"' + (cur==='ver'?' selected':'') + '>Solo ver</option>';
-      h += '<option value="editar"' + (cur==='editar'?' selected':'') + '>Editar</option>';
-      h += '</select></div>';
-    }
-    document.getElementById('up-modulos').innerHTML = h;
-    document.getElementById('usuario-permisos').style.display = 'block';
-  }).catch(function() { toast('Error', true); });
+  document.getElementById('up-nombre').textContent = 'Permisos — ' + user.nombre;
+  var opciones = {oculto: 'Oculto', ver: 'Solo ver', editar: 'Editar'};
+  var permisos = user.permisos_modulos || {};
+  document.getElementById('up-modulos').innerHTML = Object.keys(_moduloNombres).filter(function(mod) {
+    return !moduloDesactivado(mod);
+  }).map(function(mod) {
+    var valores = Object.keys(opciones).map(function(valor) {
+      return '<option value="' + valor + '"' + (permisos[mod] === valor ? ' selected' : '') + '>' + opciones[valor] + '</option>';
+    });
+    return '<label>' + escHtml(_moduloNombres[mod]) + '<select data-mod="' + mod + '">' + valores.join('') + '</select></label>';
+  }).join('');
+  var panel = document.getElementById('usuario-permisos');
+  panel.style.display = 'block';
+  panel.scrollIntoView({block: 'start'});
 }
 
-function guardarPermisos() {
-  var selects = document.querySelectorAll('#up-modulos select');
-  var perms = {};
-  for (var i = 0; i < selects.length; i++) {
-    var mod = selects[i].getAttribute('data-mod');
-    var val = selects[i].value;
-    if (val !== 'oculto') perms[mod] = val;
-  }
-  api('PUT', '/auth/usuarios/' + _editPermsUserId + '/permisos', {permisos:perms}).then(function() {
-    toast('Permisos guardados');
+async function guardarPermisos() {
+  var boton = document.getElementById('up-guardar');
+  var user = _usuariosActuales.find(function(u) { return u.id === _editPermsUserId; });
+  if (boton.disabled || !user || !esAdminActual()) return;
+  var version = _versionSesion;
+  var permisos = Object.assign({}, user.permisos_modulos);
+  // Omitir "oculto" restauraría el permiso que concede el rol.
+  document.querySelectorAll('#up-modulos select').forEach(function(select) {
+    permisos[select.getAttribute('data-mod')] = select.value;
+  });
+  boton.disabled = true;
+  try {
+    var respuesta = await api('PUT', '/auth/usuarios/' + user.id + '/permisos', {permisos: permisos}, false, null, version);
+    if (version !== _versionSesion) return;
+    user.permisos_modulos = respuesta.permisos;
+    if (_currentUser.id === user.id) {
+      _currentUser.permisos_modulos = respuesta.permisos;
+      guardarUsuarioCache(_currentUser);
+      aplicarPermisosModulos(respuesta.permisos);
+    }
     document.getElementById('usuario-permisos').style.display = 'none';
-    cargarUsuarios();
-  }).catch(function(e) { toast(e.message || 'Error', true); });
+    toast('Permisos guardados');
+  } catch (e) {
+    if (version === _versionSesion) toast(e.message || 'No se pudieron guardar los permisos', true);
+  } finally {
+    if (version === _versionSesion) boton.disabled = false;
+  }
 }
 
 async function toggleUsuario(id) {
@@ -19329,7 +18966,7 @@ function reactivarPapelera(tipo, id) {
     if (tipo === 'producto') { cargarPapeleraProductos(); cargarProductos(); cargarListaProductos(); cargarPOSProductos(); }
     if (tipo === 'ingrediente') { cargarPapeleraIngredientes(); cargarIngredientes(); cargarListaIngredientes(); }
     if (tipo === 'receta') { cargarPapeleraRecetas(); cargarRecetas(); cargarListaRecetas(); }
-    if (tipo === 'gasto') { cargarPapeleraGastos(); cargarGastosFijos(); }
+    if (tipo === 'gasto') { cargarPapeleraGastos(); cargarGastosFijosEgresos(); }
   }).catch(function(e) { toast(e.message || 'Error al reactivar', true); });
 }
 

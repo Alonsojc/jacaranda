@@ -23,7 +23,7 @@ function toast(m){messages.push(m);}
 function confirmarAccion(){approvals++;return Promise.resolve(true);}
 function api(method,path,body){return new Promise((resolve,reject)=>requests.push({method,path,body,resolve,reject}));}
 function cargarEgresos(){reloads++;}function cargarResumenEgresosApi(){reloads++;}
-function cargarResguardo(){reloads++;}function cargarProveedoresEgresos(){reloads++;}function cargarGastos(){reloads++;}
+function cargarResguardo(){reloads++;}function cargarProveedoresEgresos(){reloads++;}
 function vista(){return {token:'signed-preview',archivo:'gastos.xlsx',hoja:'Septiembre',faltantes:[],filas:[
   {fila:2,estado:'lista',datos:{proveedor:'Proveedor',fecha:'2026-09-01',monto:'10.25',metodo_pago:'efectivo'}},
   {fila:3,estado:'duplicado',datos:{proveedor:'Proveedor',fecha:'2026-09-01',monto:'10.25',metodo_pago:'efectivo'}},
@@ -76,7 +76,7 @@ def test_double_click_unknown_response_keeps_the_exact_confirmation_body():
   pending=confirmarExcelEgresos();assert.equal(requests[1].body,body);assert.equal(approvals,1);
   requests[1].resolve({importados:0,monto_importado:'0.00',ya_registrados:1,anulados:0});await pending;
   assert.equal(_egImport.pendiente,null);assert.equal(_egImport.vista,null);
-  assert.equal(reloads,5);assert.equal(field('eg-import-file').disabled,false);
+  assert.equal(reloads,4);assert.equal(field('eg-import-file').disabled,false);
   assert(field('eg-import-estado').textContent.includes('1 ya registrados'));
 })();
 """)

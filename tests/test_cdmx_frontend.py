@@ -153,3 +153,34 @@ function cargarListaProductos(){}function cargarPOSProductos(){}
   assert.equal(fields['mep-guardar-cdmx'].disabled,false);
 })();
 """)
+
+
+def test_catalogo_reconcilia_venta_con_o_sin_red_y_distingue_permisos():
+    node(HARNESS + section("function precioProductoPOS", "var POS_DRAFT_KEY")
+         + section("var _posGroups = {}", "function abrirVariantes(") + r"""
+let _versionSesion=1,_offline=false,issue=0;
+const _currentUser={id:3},revisados=[];
+const productos=[{id:10,nombre:'Pan',precio_unitario:24,precio_cdmx:30,activo:true}];
+let cache=null;
+function apiLecturaRecuperable(path) {
+ assert.equal(path,'/punto-de-venta/catalogo');
+ return issue?Promise.reject({status:issue}):Promise.resolve(productos);
+}
+function esErrorTemporal(e){return e.status===503;}
+function catalogoGuardado(){return cache && cache.productos;}
+function actualizarBannerOffline(){}
+function guardarCacheLocalJson(k,v){cache=v;}
+function reconcilePosDraftWithProducts(p){revisados.push(p);}
+(async()=>{
+ _posCanal='cdmx';
+ await cargarPOSProductos();
+ assert.equal(cache.usuario,3);assert(!_offline);
+ issue=503;await cargarPOSProductos();assert(_offline);
+ assert(fields['pos-products'].innerHTML.includes('$30.00'));
+ issue=403;await cargarPOSProductos();assert(!_offline);
+ assert.match(fields['pos-products'].textContent,/permiso/);
+ assert.deepEqual(revisados,[productos,productos]);
+ issue=0;let req=cargarPOSProductos();_versionSesion++;await req;
+ assert.equal(revisados.length,2);
+})();
+""")

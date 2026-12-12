@@ -83,8 +83,6 @@ def test_pos_draft_is_scoped_to_user_and_cleared_on_logout():
     sale = segment_between(html, "function procesarVenta()", "function esperarPagoClip")
     assert sale.index("savePosDraft();") < sale.index("api('POST', '/punto-de-venta/ventas', body,")
     assert "function reconcilePosDraftWithProducts" in html
-    assert "reconcilePosDraftWithProducts(prods);" in html
-    assert "reconcilePosDraftWithProducts(cached);" in html
     assert "savePosDraft();" in html
     assert "restorePosDraft(u);" in html
     assert "clearPosDraft();" in logout
