@@ -6446,25 +6446,19 @@ window.addEventListener('storage', function(e) {
   if (e.key === 'jacaranda_token' || e.key === 'jacaranda_refresh_token') {
     var tokenCompartido = localStorage.getItem('jacaranda_token') || '';
     var refreshCompartido = localStorage.getItem('jacaranda_refresh_token') || '';
-    var cambioIdentidadCompartida = !!refreshCompartido && refreshCompartido !== REFRESH_TOKEN;
+    if (TOKEN === tokenCompartido && REFRESH_TOKEN === refreshCompartido) return;
+    // Renovar el acceso en otra pestaña conserva el catálogo y las operaciones de la misma sesión.
+    var cambioIdentidadCompartida = !refreshCompartido || refreshCompartido !== REFRESH_TOKEN;
     var usuarioTokenActual = usuarioIdDesdeTokenVentas(TOKEN);
-    var usuarioTokenCompartido = usuarioIdDesdeTokenVentas(tokenCompartido);
-    var cambioIdentidadToken = TOKEN !== tokenCompartido && (
-      !TOKEN || !tokenCompartido || !usuarioTokenActual || !usuarioTokenCompartido ||
-      usuarioTokenActual !== usuarioTokenCompartido
-    );
-    if (TOKEN !== tokenCompartido || REFRESH_TOKEN !== refreshCompartido) {
+    var cambioIdentidadToken = !usuarioTokenActual || usuarioTokenActual !== usuarioIdDesdeTokenVentas(tokenCompartido);
+    if (cambioIdentidadCompartida || cambioIdentidadToken) {
       invalidarTareasSesion();
-      TOKEN = tokenCompartido;
-      REFRESH_TOKEN = refreshCompartido;
-      _apiGetCache = {};
-      _apiGetInFlight = {};
-      if ((!TOKEN && !REFRESH_TOKEN) || cambioIdentidadCompartida || cambioIdentidadToken) {
-        _ventasPendientes = [];
-        _ventasLegacyRevision = [];
-        programarRecargaSesionCompartida();
-      }
+      _ventasPendientes = [];
+      _ventasLegacyRevision = [];
+      programarRecargaSesionCompartida();
     }
+    TOKEN = tokenCompartido;
+    REFRESH_TOKEN = refreshCompartido;
     return;
   }
   if (e.key !== 'jacaranda_ventas_pendientes' && e.key !== 'jacaranda_ventas_legacy_revision') return;

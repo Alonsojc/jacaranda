@@ -184,3 +184,35 @@ function reconcilePosDraftWithProducts(p){revisados.push(p);}
  assert.equal(revisados.length,2);
 })();
 """)
+
+
+def test_renovar_en_otra_pestana_conserva_los_productos_solo_para_la_misma_sesion():
+    node(HARNESS + section("function normalizarIdentidadVentas", "function leerPropietarioColasVentas")
+         + section("function precioProductoPOS", "var POS_DRAFT_KEY")
+         + section("function precioCafeteriaProducto", "function cargarCafeteria()")
+         + section("function cafAddProducto(", "function cafAdd(") + r"""
+const acceso=(sub,n)=>'demo.'+Buffer.from(JSON.stringify({sub,n})).toString('base64url')+'.demo';
+const pan={id:1,activo:true,nombre:'Pan',precio_unitario:25,precio_cafeteria:20};
+const datos={},localStorage={getItem:k=>datos[k]},agregados=[];
+let TOKEN,REFRESH_TOKEN,evento,reinicios,recargas,_cafProductById;
+window.addEventListener=(nombre,fn)=>{if(nombre==='storage')evento=fn;};
+function invalidarTareasSesion(){reinicios++;_posProductsData=null;_cafProductById={};}
+function programarRecargaSesionCompartida(){recargas++;}
+function add(id,nombre,precio){agregados.push(precio);}
+function cafAdd(id,nombre,precio){agregados.push(precio);}
+""" + section("window.addEventListener('storage'", "function payloadVentaPendiente") + r"""
+function cambiar(token,refresh){
+  TOKEN=acceso(3,1);REFRESH_TOKEN='sesion';recargas=reinicios=0;
+  _posProductsData=[pan];_cafProductById={1:pan};agregados.length=0;
+  datos.jacaranda_token=token;datos.jacaranda_refresh_token=refresh;
+  evento({key:'jacaranda_token'});
+  assert.equal(TOKEN,token);assert.equal(REFRESH_TOKEN,refresh);
+  agregarProductoPOS(1);cafAddProducto(1);
+}
+cambiar(acceso(3,2),'sesion');
+assert.deepEqual(agregados,[25,20]);assert.equal(reinicios+recargas,0);
+for (const [token,refresh] of [[acceso(4,2),'sesion'],[acceso(3,2),'otra'],['',''],['invalido','sesion']]) {
+  cambiar(token,refresh);
+  assert.deepEqual(agregados,[]);assert.equal(reinicios,1);assert.equal(recargas,1);
+}
+""")
