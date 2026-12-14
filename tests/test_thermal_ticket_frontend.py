@@ -1,6 +1,10 @@
 """Regresiones para imprimir tickets de 58 mm con Easy POS Print."""
 
 from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
 
 
 HTML = Path("docs/index.html").read_text(encoding="utf-8")
@@ -41,6 +45,39 @@ def test_ticket_actions_stay_outside_the_scrollable_details():
 def test_product_lines_keep_subtotal_next_to_quantity_and_name():
     assert "fmtQty(producto.cantidad) + 'x  $' + fmt(producto.subtotal)" in HTML
     assert "txt += formatoLineaProductoTicket(p) + '\\n';" in HTML
+
+
+def test_easy_pos_sends_ascii_separators_without_changing_product_names():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Se necesita Node para ejecutar el formato del ticket")
+    script = (
+        _segment("function fmt(n)", "function escHtml")
+        + _segment("function textoTicketTermico", "function agregarFilaImpresion")
+        + _segment("function textoTicketParaEasyPos", "function compartirWhatsApp")
+        + r"""
+const assert = require('node:assert/strict');
+const window = {location: {}};
+function toast() {}
+function cerrarModal() {}
+const _ultimoTicket = {
+  razon_social: 'Tienda', rfc: 'PRUEBA', direccion: 'C.P. 00000',
+  folio: 'T-PRUEBA', fecha: '01/01/2026', cajero: 'Caja',
+  productos: [{cantidad: 2, subtotal: 50, nombre: 'Piña & limón'}],
+  subtotal: '$50.00', iva: '$0.00', total: '$50.00', metodo_pago: 'Efectivo',
+  monto_recibido: '$100.00', cambio: '$50.00', leyenda_fiscal: 'Fin'
+};
+enviarTicketAEasyPosPrint();
+const text = new URL(window.location.href).searchParams.get('text');
+const sections = text.split('-'.repeat(32) + '\n');
+assert.equal(sections.length, 5);
+assert.equal(sections[2], '2x  $50.00  Piña & limón\n');
+assert.ok(sections[3].includes('Cambio:    $50.00\n'));
+assert.equal(sections[4], 'Fin\n\n\n\n');
+"""
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_easy_pos_uses_direct_scheme_without_paid_autoprint_and_closes_modal():
