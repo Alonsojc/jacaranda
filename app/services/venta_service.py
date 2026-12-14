@@ -42,6 +42,7 @@ from app.core.time_utils import (
 PUNTOS_POR_PESO = Decimal("0.1")  # 1 punto por $10
 VALOR_PUNTO = Decimal("0.5")      # cada punto vale $0.50
 CENTAVO = Decimal("0.01")
+LIMITE_IMPORTE = Decimal("1e12")  # Numeric(14, 2) admite 12 dígitos enteros.
 
 # Compatibilidad con módulos previos que importaban el helper privado desde POS.
 _normalizar_metodo_terminal = normalizar_metodo_terminal
@@ -392,6 +393,8 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
                 "referencia": pago_data.referencia,
             })
         suma_pagos = sum((p["monto"] for p in pagos_normalizados), Decimal(0))
+        if suma_pagos >= LIMITE_IMPORTE:
+            raise ValueError("La suma de pagos supera el importe máximo permitido")
         if suma_pagos < total:
             raise ValueError(
                 f"Suma de pagos ({suma_pagos}) menor al total ({total})"
@@ -419,6 +422,9 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
         validar_metodo_terminal(metodo_principal, data.terminal)
         # Single payment
         if metodo_principal == MetodoPago.EFECTIVO:
+            if (data.monto_recibido >= LIMITE_IMPORTE
+                    or data.monto_recibido != data.monto_recibido.quantize(CENTAVO)):
+                raise ValueError("Revisa el monto en efectivo. Usa hasta dos decimales")
             if data.monto_recibido < total:
                 raise ValueError(
                     f"Monto recibido ({data.monto_recibido}) menor al total ({total})"
@@ -1097,7 +1103,18 @@ def generar_ticket(db: Session, venta_id: int) -> dict:
     elif pagos_info and pagos_info[0].get("referencia"):
         metodo_str = f"{metodo_str} ({pagos_info[0]['referencia']})"
 
+    puntos_ganados = 0
+    if venta.cliente_id and venta.estado == EstadoVenta.COMPLETADA:
+        from app.models.lealtad import HistorialPuntos
+
+        puntos_ganados = db.query(func.sum(HistorialPuntos.puntos)).filter(
+            HistorialPuntos.venta_id == venta.id,
+            HistorialPuntos.cliente_id == venta.cliente_id,
+            HistorialPuntos.puntos > 0,
+        ).scalar() or 0
+
     return {
+        "puntos_ganados": puntos_ganados,
         "razon_social": settings.RAZON_SOCIAL,
         "rfc": settings.RFC,
         "direccion": f"C.P. {settings.DOMICILIO_FISCAL_CP}",

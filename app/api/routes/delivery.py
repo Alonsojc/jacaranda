@@ -1,7 +1,7 @@
 """Rutas de delivery tracking."""
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -17,8 +17,8 @@ def _status_from_delivery_error(error: ValueError) -> int:
 
 
 class EnRutaRequest(BaseModel):
-    repartidor_nombre: str
-    repartidor_telefono: str | None = None
+    repartidor_nombre: str = Field(min_length=1, max_length=200)
+    repartidor_telefono: str | None = Field(default=None, max_length=20)
 
 
 @router.post("/{pedido_id}/en-ruta")
@@ -30,7 +30,7 @@ def marcar_en_ruta(
 ):
     try:
         pedido = delivery_service.marcar_en_ruta(
-            db, pedido_id, data.repartidor_nombre, data.repartidor_telefono
+            db, pedido_id, data.repartidor_nombre, data.repartidor_telefono, usuario_id=user.id
         )
         return {"ok": True, "pedido_id": pedido.id, "estado": pedido.estado.value}
     except ValueError as e:
@@ -44,8 +44,8 @@ def marcar_entregado(
     user: Usuario = Depends(require_permission("deliveryp", "editar")),
 ):
     try:
-        pedido = delivery_service.marcar_entregado(db, pedido_id)
-        return {"ok": True, "pedido_id": pedido.id, "estado": pedido.estado.value}
+        pedido = delivery_service.marcar_entregado(db, pedido_id, usuario_id=user.id)
+        return {"ok": True, "pedido_id": pedido.id, "folio": pedido.folio, "estado": pedido.estado.value}
     except ValueError as e:
         raise HTTPException(status_code=_status_from_delivery_error(e), detail=str(e))
 
@@ -61,6 +61,7 @@ def listar_en_ruta(
             "id": p.id, "folio": p.folio, "cliente_nombre": p.cliente_nombre,
             "cliente_telefono": p.cliente_telefono,
             "lugar_entrega": p.lugar_entrega, "repartidor_nombre": p.repartidor_nombre,
+            "direccion_entrega": p.direccion_entrega, "referencia_entrega": p.referencia_entrega,
             "en_ruta_en": p.en_ruta_en,
         }
         for p in pedidos

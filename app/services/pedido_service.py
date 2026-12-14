@@ -16,24 +16,22 @@ from app.services.auditoria_service import registrar_evento
 from app.services.inventario_service import registrar_empaque_producto, registrar_movimiento
 
 
+# Las anulaciones pasan por cancelar_pedido, con autorización y motivo.
 _TRANSICIONES_ESTADO: dict[EstadoPedido, set[EstadoPedido]] = {
-    EstadoPedido.RECIBIDO: {EstadoPedido.CONFIRMADO, EstadoPedido.CANCELADO},
+    EstadoPedido.RECIBIDO: {EstadoPedido.CONFIRMADO},
     EstadoPedido.CONFIRMADO: {
         EstadoPedido.ENTREGADO,
         EstadoPedido.EN_PREPARACION,
-        EstadoPedido.CANCELADO,
     },
     EstadoPedido.EN_PREPARACION: {
         EstadoPedido.ENTREGADO,
         EstadoPedido.LISTO,
-        EstadoPedido.CANCELADO,
     },
     EstadoPedido.LISTO: {
         EstadoPedido.EN_RUTA,
         EstadoPedido.ENTREGADO,
-        EstadoPedido.CANCELADO,
     },
-    EstadoPedido.EN_RUTA: {EstadoPedido.ENTREGADO, EstadoPedido.CANCELADO},
+    EstadoPedido.EN_RUTA: {EstadoPedido.ENTREGADO},
     EstadoPedido.ENTREGADO: set(),
     EstadoPedido.CANCELADO: set(),
 }
@@ -221,10 +219,22 @@ def cambiar_estado_pedido(
     nuevo_estado: str,
     usuario_id: int | None = None,
     commit: bool = True,
+    *,
+    estado_requerido: EstadoPedido | None = None,
 ) -> Pedido:
-    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).with_for_update().first()
+    # La edición general puede haber leído el pedido antes de esperar el bloqueo.
+    # Usar el estado vigente evita descontar dos veces la misma entrega.
+    pedido = (
+        db.query(Pedido)
+        .filter(Pedido.id == pedido_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
     if not pedido:
         raise ValueError("Pedido no encontrado")
+    if estado_requerido is not None and pedido.estado != estado_requerido:
+        raise ValueError(f"El pedido debe estar {estado_requerido.value.replace('_', ' ')}")
 
     try:
         estado_destino = EstadoPedido(nuevo_estado)

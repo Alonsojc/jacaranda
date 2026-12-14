@@ -35,7 +35,7 @@ class DetalleVentaCreate(BaseModel):
 class PagoVentaCreate(BaseModel):
     metodo_pago: MetodoPago
     terminal: TerminalPago | None = None
-    monto: Decimal = Field(..., gt=0)
+    monto: Decimal = Field(..., gt=0, max_digits=14, decimal_places=2)
     referencia: str | None = None
 
 
@@ -189,6 +189,7 @@ class VentaEdicion(RootModel[Annotated[CorreccionProductos | CorreccionPrecios, 
 
 class TicketResponse(BaseModel):
     """Representación del ticket de venta para impresión."""
+    puntos_ganados: int = 0
     razon_social: str
     rfc: str
     direccion: str

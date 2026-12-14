@@ -154,6 +154,28 @@ class TestVentas:
         assert ticket.status_code == 200
         assert "AUTH-1234" in ticket.json()["metodo_pago"]
 
+    def test_pago_no_admite_fracciones_de_centavo(self, client, auth_headers):
+        pid = self._crear_producto(client, auth_headers, "PAN-FRAC", "22.50")
+        self._agregar_stock(client, auth_headers, pid, 5)
+        url = "/api/v1/punto-de-venta/ventas"
+        datos = {"detalles": [{"producto_id": pid, "cantidad": 1}], "monto_recibido": "22.501"}
+        assert client.post(url, json=datos, headers=auth_headers).status_code == 400
+        datos["pagos"] = [{"metodo_pago": "01", "monto": "22.501"}]
+        assert client.post(url, json=datos, headers=auth_headers).status_code == 422
+        # Los tickets divididos antiguos pueden traer imprecisión en la suma de JavaScript.
+        datos["monto_recibido"] = "22.499999999999996"
+        datos["pagos"] = [
+            {"metodo_pago": "01", "monto": "5.10"},
+            {"metodo_pago": "28", "terminal": "clip", "monto": "10.95"},
+            {"metodo_pago": "04", "terminal": "bbva", "monto": "6.45"},
+        ]
+        respuesta = client.post(url, json=datos, headers=auth_headers)
+        assert respuesta.status_code == 201, respuesta.text
+        assert float(respuesta.json()["monto_recibido"]) == 22.5
+        assert float(respuesta.json()["cambio"]) == 0
+        producto = client.get(f"/api/v1/inventario/productos/{pid}", headers=auth_headers).json()
+        assert float(producto["stock_actual"]) == 4
+
     def test_pago_dividido_separa_canales_y_corte_conciliacion(self, client, auth_headers):
         pid = self._crear_producto(client, auth_headers, "PAN-SPLIT-PAY", "100.00")
         self._agregar_stock(client, auth_headers, pid)
@@ -570,6 +592,25 @@ class TestVentas:
         assert stock_bajo.status_code == 200
         assert any(item["id"] == caja_id and item["tipo"] == "empaque" for item in stock_bajo.json())
 
+    def test_ticket_muestra_puntos_reales_del_nivel_del_cliente(self, client, auth_headers, db):
+        from app.models.cliente import Cliente
+
+        frecuente = Cliente(nombre="Prueba oro", puntos_totales_historicos=1500)
+        db.add(frecuente)
+        db.commit()
+        pid = self._crear_producto(client, auth_headers, "PUNTOS-ORO", "100.00")
+        self._agregar_stock(client, auth_headers, pid, 5)
+        ventas = "/api/v1/punto-de-venta/ventas"
+        for cliente_id, esperados in ((frecuente.id, 20), (None, 0)):
+            venta = client.post(ventas, json={
+                "cliente_id": cliente_id,
+                "monto_recibido": "100.00",
+                "detalles": [{"producto_id": pid, "cantidad": 1}],
+            }, headers=auth_headers)
+            assert venta.status_code == 201, venta.text
+            ticket = client.get(f"{ventas}/{venta.json()['id']}/ticket", headers=auth_headers)
+            assert ticket.json()["puntos_ganados"] == esperados
+
     def test_cancelar_venta_revierte_puntos_y_audita(self, client, auth_headers, db):
         from app.models.auditoria import LogAuditoria
         from app.models.cliente import Cliente
@@ -591,6 +632,8 @@ class TestVentas:
         }, headers=auth_headers).json()
         puntos = client.get(f"/api/v1/clientes/{cliente['id']}/puntos", headers=auth_headers).json()
         assert puntos["puntos"] == 10
+        ticket_url = f"/api/v1/punto-de-venta/ventas/{venta['id']}/ticket"
+        assert client.get(ticket_url, headers=auth_headers).json()["puntos_ganados"] == 10
         cliente_db = db.query(Cliente).filter(Cliente.id == cliente["id"]).first()
         assert float(cliente_db.monto_lealtad_acumulado) == float(venta["total"])
 
@@ -602,6 +645,7 @@ class TestVentas:
         assert resp.status_code == 200
         puntos = client.get(f"/api/v1/clientes/{cliente['id']}/puntos", headers=auth_headers).json()
         assert puntos["puntos"] == 0
+        assert client.get(ticket_url, headers=auth_headers).json()["puntos_ganados"] == 0
         db.refresh(cliente_db)
         assert float(cliente_db.monto_lealtad_acumulado) == 0.0
         historial = db.query(HistorialPuntos).filter(

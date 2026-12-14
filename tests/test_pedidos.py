@@ -159,6 +159,15 @@ class TestPedidos:
     def test_borrar_pedido_lo_cancela(self, client, auth_headers):
         resp = self._crear_pedido(client, auth_headers)
         pid = resp.json()["id"]
+        for sufijo in ("", "/estado"):
+            cambio = client.patch(
+                f"/api/v1/pedidos/{pid}{sufijo}",
+                json={"estado": "cancelado"},
+                headers=auth_headers,
+            )
+            assert cambio.status_code == 400
+        actual = client.get(f"/api/v1/pedidos/{pid}", headers=auth_headers)
+        assert actual.json()["estado"] == "recibido"
         resp2 = client.delete(
             f"/api/v1/pedidos/{pid}",
             headers={**auth_headers, "X-Admin-Override-Motivo": "Cliente cancela pedido"},
@@ -171,6 +180,19 @@ class TestPedidos:
         assert resp.status_code == 200
         data = resp.json()
         assert float(data["anticipo"]) == 200.00
+
+    def test_validar_importes_y_cantidades_antes_de_guardar(self, client, auth_headers):
+        assert self._crear_pedido(client, auth_headers, anticipo="5.001").status_code == 422
+        for cantidad, precio in [(1, "10.001"), (2147483648, "0"), (101, "9999999999.99")]:
+            resp = self._crear_pedido(client, auth_headers, detalles=[{
+                "descripcion": "Galleta", "cantidad": cantidad, "precio_unitario": precio,
+            }])
+            assert resp.status_code == 422, resp.text
+        valido = self._crear_pedido(client, auth_headers, anticipo="10.50", detalles=[{
+            "descripcion": "Galleta", "cantidad": 3, "precio_unitario": "22.50",
+        }])
+        assert valido.status_code == 200
+        assert float(valido.json()["total"]) == 67.50
 
     def test_pedido_con_notas(self, client, auth_headers):
         resp = self._crear_pedido(
@@ -199,7 +221,13 @@ class TestPedidos:
         assert data["detalles"][0]["producto_id"] == pid
         assert data["detalles"][0]["cantidad"] == 2
 
-    def test_pedido_entregado_descuenta_producto_y_empaque(self, client, auth_headers):
+    @pytest.mark.parametrize("por_reparto", [False, True])
+    def test_pedido_entregado_descuenta_producto_y_empaque(
+        self, client, auth_headers, admin_user, db, por_reparto
+    ):
+        from app.models.auditoria import LogAuditoria
+        from app.models.inventario import MovimientoInventario
+
         caja_id = self._crear_caja(client, auth_headers)
         pid = self._crear_producto(
             client,
@@ -227,17 +255,35 @@ class TestPedidos:
             headers=auth_headers,
         )
         assert confirmado.status_code == 200, confirmado.text
-        entregado = client.patch(
-            f"/api/v1/pedidos/{pedido_id}/estado",
-            json={"estado": "entregado"},
-            headers=auth_headers,
-        )
+        estado = f"/api/v1/pedidos/{pedido_id}/estado"
+        if por_reparto:
+            for paso in ("en_preparacion", "listo"):
+                assert client.patch(estado, json={"estado": paso}, headers=auth_headers).status_code == 200
+            salida = client.post(
+                f"/api/v1/delivery/{pedido_id}/en-ruta",
+                json={"repartidor_nombre": "Prueba"},
+                headers=auth_headers,
+            )
+            assert salida.status_code == 200
+            entregado = client.post(f"/api/v1/delivery/{pedido_id}/entregado", headers=auth_headers)
+        else:
+            entregado = client.patch(estado, json={"estado": "entregado"}, headers=auth_headers)
         assert entregado.status_code == 200, entregado.text
 
+        # Un segundo equipo recibe el mismo resultado sin descontar dos veces.
+        repetido = client.patch(estado, json={"estado": "entregado"}, headers=auth_headers)
+        assert repetido.status_code == 200
+        assert repetido.json()["pagado"] is False
         producto = client.get(f"/api/v1/inventario/productos/{pid}", headers=auth_headers)
         caja = client.get(f"/api/v1/inventario/ingredientes/{caja_id}", headers=auth_headers)
         assert float(producto.json()["stock_actual"]) == 3.0
         assert float(caja.json()["stock_actual"]) == 3.0
+        movimientos = db.query(MovimientoInventario).filter_by(referencia="Pedido " + resp.json()["folio"]).all()
+        assert len(movimientos) == 2
+        assert all(m.usuario_id == admin_user.id for m in movimientos)
+        cambios = db.query(LogAuditoria).filter_by(accion="cambiar_estado", modulo="pedidos", entidad_id=pedido_id).all()
+        assert len(cambios) == (5 if por_reparto else 2)
+        assert all(c.usuario_id == admin_user.id for c in cambios)
 
     def test_capacidad_diaria_de_pedidos(self, client, auth_headers, monkeypatch):
         monkeypatch.setattr(
