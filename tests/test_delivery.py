@@ -53,6 +53,29 @@ class TestDelivery:
         assert resp.status_code == 200
         assert isinstance(resp.json(), list)
 
+    def test_resumen_de_reparto_separa_recogidas_y_domicilios(self, client, auth_headers):
+        inicial = client.get("/api/v1/delivery/dashboard", headers=auth_headers).json()
+        pedido = self._crear_pedido(client, auth_headers)
+        url = f"/api/v1/pedidos/{pedido['id']}/estado"
+        for estado in ("confirmado", "entregado"):
+            assert client.patch(url, json={"estado": estado}, headers=auth_headers).status_code == 200
+        otro = self._crear_pedido(client, auth_headers)
+        self._preparar_pedido(client, auth_headers, otro["id"])
+        destino = {"direccion_entrega": "Calle de prueba 12", "referencia_entrega": "Puerta azul"}
+        assert client.patch(f"/api/v1/pedidos/{otro['id']}", json=destino, headers=auth_headers).status_code == 200
+        reparto = f"/api/v1/delivery/{otro['id']}"
+        salida = client.post(reparto + "/en-ruta", json={"repartidor_nombre": "Prueba"}, headers=auth_headers)
+        assert salida.status_code == 200
+        en_ruta = client.get("/api/v1/delivery/en-ruta", headers=auth_headers).json()
+        actual = next(p for p in en_ruta if p["id"] == otro["id"])
+        assert {k: actual[k] for k in destino} == destino
+        publico = client.get("/api/v1/delivery/tracking/" + otro["folio"]).json()
+        assert not set(destino).intersection(publico)
+        assert client.post(reparto + "/entregado", headers=auth_headers).status_code == 200
+        final = client.get("/api/v1/delivery/dashboard", headers=auth_headers).json()
+        assert final["entregados_hoy"] == inicial["entregados_hoy"] + 1
+        assert final["en_ruta"] == inicial["en_ruta"]
+
     def test_tracking_publico(self, client, auth_headers):
         ped = self._crear_pedido(client, auth_headers)
         folio = ped["folio"]
@@ -60,6 +83,26 @@ class TestDelivery:
         assert resp.status_code == 200
         data = resp.json()
         assert data["folio"] == folio
+        assert data["estado"] == "recibido"
+        assert data["fecha_entrega"] == ped["fecha_entrega"]
+        assert data["hora_entrega"] == "14:00"
+        assert not {"cliente_nombre", "cliente_telefono", "lugar_entrega"}.intersection(data)
+
+    def test_seguimiento_publico_muestra_avance_sin_identificar_a_personas(self, client, auth_headers):
+        ped = self._crear_pedido(client, auth_headers)
+        self._preparar_pedido(client, auth_headers, ped["id"])
+        ruta = f"/api/v1/delivery/{ped['id']}"
+        publico = "/api/v1/delivery/tracking/" + ped["folio"]
+        assert client.post(ruta + "/en-ruta", json={
+            "repartidor_nombre": "Repartidor de prueba", "repartidor_telefono": "4429876543",
+        }, headers=auth_headers).status_code == 200
+        avance = client.get(publico).json()
+        assert set(avance) == {"folio", "estado", "fecha_entrega", "hora_entrega", "en_ruta_en", "entregado_en"}
+        assert avance["estado"] == "en_ruta" and avance["en_ruta_en"] and not avance["entregado_en"]
+        assert client.post(ruta + "/entregado", headers=auth_headers).status_code == 200
+        final = client.get(publico).json()
+        assert set(final) == set(avance)
+        assert final["estado"] == "entregado" and final["entregado_en"]
 
     def test_tracking_folio_inexistente(self, client):
         resp = client.get("/api/v1/delivery/tracking/NOEXISTE")

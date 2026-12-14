@@ -8,23 +8,23 @@ from app.core.time_utils import operation_today
 
 
 class DetallePedidoCreate(BaseModel):
-    descripcion: str
-    cantidad: int = Field(default=1, gt=0)
-    precio_unitario: Decimal = Field(default=Decimal("0"), ge=0)
+    descripcion: str = Field(min_length=1, max_length=300)
+    cantidad: int = Field(default=1, gt=0, le=2_147_483_647)
+    precio_unitario: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     producto_id: int | None = None
     notas: str | None = None
 
 
 class PedidoCreate(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=80)
-    cliente_nombre: str
-    cliente_telefono: str | None = None
+    cliente_nombre: str = Field(min_length=1, max_length=200)
+    cliente_telefono: str | None = Field(default=None, max_length=20)
     cliente_id: int | None = None
     fecha_entrega: date
-    hora_entrega: str | None = None
-    lugar_entrega: str | None = None
+    hora_entrega: str | None = Field(default=None, max_length=10)
+    lugar_entrega: str | None = Field(default=None, max_length=300)
     origen: str = "whatsapp"
-    anticipo: Decimal = Field(default=Decimal("0"), ge=0)
+    anticipo: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
     notas: str | None = None
     notas_internas: str | None = None
     detalles: list[DetallePedidoCreate]
@@ -35,23 +35,25 @@ class PedidoCreate(BaseModel):
             raise ValueError("La fecha de entrega no puede estar en el pasado")
         if not self.detalles:
             raise ValueError("El pedido debe tener al menos un detalle")
+        if sum(d.precio_unitario * d.cantidad for d in self.detalles) >= Decimal("1e12"):
+            raise ValueError("El total supera el importe máximo del pedido")
         return self
 
 
 class PedidoUpdate(BaseModel):
     estado: str | None = None
-    hora_entrega: str | None = None
-    lugar_entrega: str | None = None
-    anticipo: Decimal | None = Field(default=None, ge=0)
-    total: Decimal | None = Field(default=None, ge=0)
+    hora_entrega: str | None = Field(default=None, max_length=10)
+    lugar_entrega: str | None = Field(default=None, max_length=300)
+    anticipo: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+    total: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     pagado: bool | None = None
     notas: str | None = None
     notas_internas: str | None = None
-    repartidor_nombre: str | None = None
-    repartidor_telefono: str | None = None
+    repartidor_nombre: str | None = Field(default=None, max_length=200)
+    repartidor_telefono: str | None = Field(default=None, max_length=20)
     direccion_entrega: str | None = None
-    referencia_entrega: str | None = None
-    costo_envio: Decimal | None = Field(default=None, ge=0)
+    referencia_entrega: str | None = Field(default=None, max_length=300)
+    costo_envio: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
 
 
 class PedidoEstadoUpdate(BaseModel):

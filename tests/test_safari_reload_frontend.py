@@ -53,6 +53,28 @@ class HeadParser(HTMLParser):
             self.noscript = False
 
 
+def test_rotating_does_not_hide_permitted_navigation_or_leave_a_mobile_overlay():
+    code = section("window.addEventListener('resize', function()", "document.addEventListener('keydown'")
+    node(r"""
+const assert=require('node:assert/strict');
+let menu=true, ticket=true, resize, refreshes=0;
+const window={addEventListener:(evt,fn)=>{assert.equal(evt,'resize');resize=fn;}};
+const document={body:{classList:{contains:name=>name==='mobile-menu-open' && menu}}};
+function closeMobileTicket(){ticket=false;}
+function cerrarMobileMenu(){menu=false;}
+function _cartTotal(){return 25;}
+function updateMobileTicketBar(total){assert.equal(total,25);refreshes++;}
+""" + code + r"""
+async function run(){
+  window.innerWidth=390;resize();assert(menu&&ticket);
+  window.innerWidth=844;resize();assert(!menu&&ticket);
+  window.innerWidth=1024;resize();assert(!menu&&!ticket);assert.equal(refreshes,3);
+}
+""")
+    assert "nav .nav-links a[data-pg]{display:none!important}" in HTML
+    assert "addEventListener('resize', adaptiveNav)" not in HTML
+
+
 def test_startup_does_not_wait_for_fonts_or_core_before_painting():
     parser = HeadParser()
     parser.feed(HTML)
@@ -182,6 +204,7 @@ const document={getElementById:id=>fields[id]||=( {style:{},textContent:'',hidde
 let _pedCargaSeq=0,_versionSesion=1,_pedidosCache=[{id:9}],_pedidosPendientes=[],_calPedVisible=true;
 let _pedPagina=1,_pedCargando=false,_pedResumen=null,_pedFiltroEstado='';
 fields['ped-buscar']={value:''};
+function mostrarFiltrosPedidos(){return !!(_pedFiltroEstado||fields['ped-buscar'].value);}
 function actualizarCalendarioPedidos(){}
 function renderPaginador(){}
 function apiLecturaRecuperable(path,options){return new Promise((resolve,reject)=>reads.push({path,options,resolve,reject}));}
@@ -411,7 +434,7 @@ function pull(){handlers.touchstart({target:{closest:()=>null},touches:[{clientY
 async function flush(){for(let i=0;i<15;i++)await Promise.resolve();}
 """
     code = section("function go(p, opts)", "function activarConTeclado")
-    code += section("var _pullStart = 0;", "// Auto-hide desktop nav")
+    code += section("var _pullStart = 0;", "// Register Service Worker for PWA")
     node(harness + code + r"""
 async function run(){
   pull();await flush();assert.equal(messages.length,0);loads[0].resolve([false,true]);await flush();assert.equal(messages.length,0);
