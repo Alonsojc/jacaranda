@@ -104,3 +104,89 @@ await compartirTarjetaClientePublico();
 assert.equal(shared,1);
 assert.equal(opened,0);
 """)
+
+
+COTIZACION = [
+    "redondearCentavosMitadPar", "ivaFacturaPorLinea", "importePartidaCentavos",
+    "recompensaLealtadActiva", "descuentoRecompensaCarrito", "_cartTotal",
+    "_cartResumenCotizacion", "_textoCotizacion",
+]
+
+
+def test_la_cotizacion_y_el_cobro_respetan_la_misma_recompensa_y_los_centavos():
+    run(COTIZACION, """
+global.POS_FACTURA_IVA_TASA=0.08;
+global._posFacturaIvaActiva=true;
+global._canjearRecompensaLealtad=true;
+global._clienteRecompensaActual={disponibles:1};
+global._clienteCotizacion=()=>'Cliente';
+global.fmt=n=>n.toFixed(2);
+global.cart=[{n:'Pastel chico limón',q:1,p:50,desc:0},{n:'Pastel chico fresa',q:1,p:100,desc:80}];
+for (const orden of [cart,cart.slice().reverse()]) {
+  global.cart=orden;
+  const resumen=_cartResumenCotizacion();
+  const premio=resumen.items.find(i=>i.recompensa>0);
+  assert.equal(premio.nombre,'Pastel chico limón');
+  assert.deepEqual([resumen.bruto,resumen.descuento,resumen.subtotal,resumen.iva,resumen.total],
+    [150,130,20,1.6,21.6]);
+  assert.equal(premio.total,0);
+  assert.equal(_cartTotal().toFixed(2),'21.60');
+  const texto=_textoCotizacion('COT',resumen);
+  assert.ok(texto.includes('$21.60') && texto.includes('sujeta a validación'));
+}
+global.cart=[{n:'Chico',q:3,p:0.10,desc:0.30},{n:'Otro chico',q:2,p:10,desc:0.01}];
+assert.equal(descuentoRecompensaCarrito().indice,1);
+assert.equal(_cartResumenCotizacion().total,10.79);
+global.cart=[{n:'Chico',q:1,p:5,desc:4.5},{n:'Otro chico',q:1,p:5,desc:0}];
+assert.equal(descuentoRecompensaCarrito().indice,0);
+assert.equal(_cartResumenCotizacion().recompensa,0.5);
+assert.equal(_cartResumenCotizacion().total,5.40);
+global._canjearRecompensaLealtad=false;
+global.cart=[{n:'Alfajor',p:22.50,q:2,desc:6.75}];
+assert.equal(_cartResumenCotizacion().total,41.31);
+assert.ok(!_textoCotizacion('COT',_cartResumenCotizacion()).includes('recompensa'));
+global._posFacturaIvaActiva=false;
+assert.equal(_cartResumenCotizacion().total,38.25);
+""")
+
+
+def test_cotizaciones_en_curso_no_se_envian_dos_veces_ni_tras_cambiar_el_cliente_o_la_sesion():
+    run(["prepararCotizacion", "descargarCotizacionPDF", "enviarCotizacionWhatsApp", "_puedeCompartirArchivoNativo"], """
+const sel={value:1}, descargas=[], avisos=[];
+let liberar, compartidas=0;
+global._versionSesion=1;
+global._posFacturaIvaActiva=false;
+global._posCanal='mostrador';
+global._cotizacionEnCurso=null;
+global.cart=[{n:'Pan',p:10,q:1}];
+global.document={getElementById:id=>id==='pos'?{classList:{contains:()=>true}}:sel};
+global._clienteCotizacion=()=> 'Cliente';
+global.descuentoRecompensaCarrito=()=>({base:0});
+global._crearCotizacionPDF=()=>({blob:'pdf',filename:'test.pdf'});
+global.ensureJsPDF=()=>new Promise(resolve=>liberar=resolve);
+global._descargarBlob=b=>descargas.push(b);
+global.toast=msg=>avisos.push(msg);
+for (const cambiar of [()=>sel.value++,()=>cart[0].q++,()=>_versionSesion++]) {
+  const anterior=descargarCotizacionPDF();
+  cambiar();
+  liberar();
+  await anterior;
+  assert.equal(descargas.length,0);
+}
+const pdf=descargarCotizacionPDF();
+assert.equal(descargarCotizacionPDF(),undefined);
+liberar();
+await pdf;
+assert.deepEqual(descargas,['pdf']);
+global._textoCotizacion=()=> 'Cotización';
+global.File=class {};
+Object.defineProperty(global,'navigator',{value:{userAgent:'Macintosh',maxTouchPoints:5,canShare:()=>true,
+  share:()=>{compartidas++;return Promise.reject({name:'AbortError'});}}});
+const compartir=enviarCotizacionWhatsApp();
+liberar();
+await compartir;
+assert.equal(compartidas,1);
+assert.deepEqual(descargas,['pdf']);
+assert.equal(avisos.at(-1),'Preparando cotización...');
+assert.equal(_cotizacionEnCurso,null);
+""")

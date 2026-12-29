@@ -153,8 +153,8 @@ h2{font-family:'DM Serif Display',serif;font-size:1.4rem;color:var(--dk);margin-
 .cobrar:active{transform:translateY(0);box-shadow:0 2px 6px rgba(196,152,138,.25)}
 .limpiar{display:block;width:100%;padding:.5rem;border:none;border-radius:8px;font-size:.82rem;cursor:pointer;margin-top:.4rem;background:#f5eeeb;color:var(--v);transition:all .15s}
 .limpiar:hover{background:#ede3df}
-.quote-actions{display:grid;grid-template-columns:1fr;gap:.45rem;margin-top:.4rem}
-.wa-btn{display:block;width:100%;padding:.5rem;border:none;border-radius:8px;font-size:.82rem;font-weight:600;cursor:pointer;background:#25d366;color:#fff;transition:all .15s}
+.quote-actions{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;margin-top:.4rem}
+.wa-btn{display:block;width:100%;padding:.5rem;border:none;border-radius:8px;font-size:.82rem;font-weight:600;cursor:pointer;background:#137049;color:#fff;transition:all .15s}
 .wa-btn:hover{filter:brightness(.96)}
 .caf-price-note{display:block;color:var(--mut);font-size:.68rem;margin-top:.12rem}
 .eg-history{margin-top:1.25rem;border-top:1px solid var(--brd);padding-top:1rem}
@@ -1279,8 +1279,9 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 	<button type="button" id="pos-iva-factura-btn" class="pos-tax-toggle" onclick="togglePosFacturaIva()" aria-pressed="false">Agregar 8% IVA para factura</button>
 	<div id="pos-iva-factura-note" class="pos-tax-note">Sin IVA por defecto</div>
 	<button class="cobrar" id="pos-cobrar" onclick="cobrar()">Cobrar</button>
-<div class="quote-actions">
-<button class="wa-btn" onclick="enviarCotizacionWhatsApp()">Enviar cotizaci&oacute;n por WhatsApp</button>
+<div class="quote-actions" role="group" aria-label="Cotizaci&oacute;n">
+<button type="button" class="wa-btn" id="pos-cotizar-pdf" onclick="descargarCotizacionPDF()">Cotizaci&oacute;n PDF</button>
+<button type="button" class="wa-btn" id="pos-cotizar-wa" onclick="enviarCotizacionWhatsApp()">Enviar cotizaci&oacute;n por WhatsApp</button>
 </div>
 <button class="limpiar" onclick="confirmarLimpiar()">Limpiar</button>
 <button class="limpiar" onclick="document.querySelector('.pos-prods').scrollIntoView({behavior:'smooth'})" id="pos-btn-prods" style="display:none;margin-top:.3rem">&uarr; Ver productos</button>
@@ -4520,19 +4521,19 @@ function qrSvgClienteUrl(code) {
 function imagenTarjetaCliente(img) {
   if (img.complete && img.naturalWidth) return Promise.resolve(img);
   return new Promise(function(resolve, reject) {
-    function limpiar() {
+    function quitarEventosImagen() {
       img.removeEventListener('load', lista);
       img.removeEventListener('error', fallo);
     }
     function lista() {
-      limpiar();
+      quitarEventosImagen();
       img.style.display = 'block';
       var aviso = document.getElementById('cliente-publico-qr-fallback');
       if (aviso && img === document.getElementById('cliente-publico-qr-img')) aviso.style.display = 'none';
       resolve(img);
     }
     function fallo() {
-      limpiar();
+      quitarEventosImagen();
       reject(new Error('No se pudo cargar el QR'));
     }
     img.addEventListener('load', lista);
@@ -5747,19 +5748,24 @@ function descuentoRecompensaCarrito() {
   for (var i = 0; i < cart.length; i++) {
     var c = cart[i];
     if (!/chico/i.test(c.n || '')) continue;
-    var baseDisponible = Math.max(0, (c.p * c.q) - (c.desc || 0));
-    if (baseDisponible <= 0) continue;
-    var base = Math.min(c.p, baseDisponible);
+    var saldo = importePartidaCentavos(c) - Math.round((c.desc || 0) * 100);
+    if (c.q < 1 || saldo <= 0) continue;
+    var baseDisponible = saldo / 100;
+    var base = Math.min(Number(c.p), baseDisponible);
     var ivaAntes = ivaFacturaPorLinea(baseDisponible, _posFacturaIvaActiva);
     var ivaDespues = ivaFacturaPorLinea(baseDisponible - base, _posFacturaIvaActiva);
     var ivaDescontado = redondearCentavosMitadPar(ivaAntes - ivaDespues);
     var candidato = {
+      indice: i,
+      precio: Number(c.p),
       base: base,
       iva: ivaDescontado,
       total: base + ivaDescontado,
       nombre: c.n
     };
-    if (!mejor || candidato.total < mejor.total) mejor = candidato;
+    // Igual que en venta_service, el precio unitario decide qué pieza se
+    // canjea. Un descuento anterior solo limita el saldo de esa partida.
+    if (!mejor || candidato.precio < mejor.precio) mejor = candidato;
   }
   return mejor || {base:0, iva:0, total:0, nombre:''};
 }
@@ -5949,38 +5955,44 @@ function _cartTotal() {
 }
 
 function _cartResumenCotizacion() {
-  var subtotal = 0, iva = 0, descuento = 0;
-  var items = cart.map(function(c) {
-    var bruto = c.p * c.q;
-    var desc = c.desc || 0;
-    var base = Math.max(0, bruto - desc);
-    var imp = ivaFacturaPorLinea(base, _posFacturaIvaActiva);
-    subtotal += base;
+  var bruto = 0, iva = 0, descuento = 0;
+  var premio = descuentoRecompensaCarrito();
+  var items = cart.map(function(c, i) {
+    var importe = importePartidaCentavos(c);
+    var desc = Math.round((c.desc || 0) * 100);
+    var canje = i === premio.indice ? Math.round(premio.base * 100) : 0;
+    var base = importe - desc - canje;
+    var imp = Math.round(ivaFacturaPorLinea(base / 100, _posFacturaIvaActiva) * 100);
+    bruto += importe;
     iva += imp;
-    descuento += desc;
+    descuento += desc + canje;
     return {
       nombre: c.n,
       cantidad: c.q,
       precio: c.p,
-      descuento: desc,
-      subtotal: base,
-      iva: imp,
-      total: base + imp
+      descuento: desc / 100,
+      recompensa: canje / 100,
+      subtotal: base / 100,
+      iva: imp / 100,
+      total: (base + imp) / 100
     };
   });
   return {
     items: items,
-    subtotal: subtotal,
-    iva: iva,
-    descuento: descuento,
-    total: subtotal + iva
+    bruto: bruto / 100,
+    subtotal: (bruto - descuento) / 100,
+    iva: iva / 100,
+    descuento: descuento / 100,
+    recompensa: premio.base,
+    total: (bruto - descuento + iva) / 100
   };
 }
 
 function _clienteCotizacion() {
   var sel = document.getElementById('pos-cliente');
   if (!sel || !sel.value) return 'Público general';
-  return sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : 'Cliente';
+  var opcion = sel.options[sel.selectedIndex];
+  return opcion ? (opcion.getAttribute('data-nombre') || opcion.text) : 'Cliente';
 }
 
 function _folioCotizacion() {
@@ -6000,6 +6012,7 @@ function _textoCotizacion(folio, resumen) {
   }
   txt += '─────────────────\n';
   txt += '*Total estimado: $' + fmt(resumen.total) + '*\n';
+  if (resumen.recompensa) txt += 'Incluye una recompensa sujeta a validación en caja.\n';
   txt += 'Vigencia: 7 días. Sujeto a disponibilidad.\n';
   txt += '\nJacaranda - sharing flavors';
   return txt;
@@ -6018,126 +6031,123 @@ function _crearCotizacionPDF() {
   var filename = 'jacaranda_' + folio.toLowerCase() + '.pdf';
   var pageW = doc.internal.pageSize.getWidth();
   var pageH = doc.internal.pageSize.getHeight();
-  var x = 54, y = 58;
+  var x = 48, y = 54, pagina = 1;
+  var ancho = pageW - x * 2;
+  var fecha = new Date().toLocaleString('es-MX', {dateStyle: 'medium', timeStyle: 'short'});
 
   function money(n) { return '$' + fmt(n); }
-  function line(yPos) {
-    doc.setDrawColor(237, 227, 223);
-    doc.line(x, yPos, pageW - x, yPos);
+  function estilo(peso, tam, color) {
+    doc.setFont('helvetica', peso);
+    doc.setFontSize(tam);
+    doc.setTextColor(color || '#4a3530');
   }
-  function addFooter() {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(160, 138, 132);
-    doc.text('Cotización informativa. Vigencia 7 días. Sujeta a disponibilidad y cambios de precio.', x, pageH - 42);
-    doc.text('Plaza Distrito Marques, Queretaro - @jacaranda.flavors - WhatsApp 442 467 0397', x, pageH - 28);
+  function derecha(texto, posX, posY) {
+    doc.text(texto, posX, posY, {align: 'right'});
   }
-  function ensureSpace(minY) {
-    if (y < minY) return;
-    addFooter();
+  function linea(posY) {
+    doc.setDrawColor('#eaded9');
+    doc.line(x, posY, pageW - x, posY);
+  }
+  function pie() {
+    linea(pageH - 62);
+    estilo('normal', 8, '#755b53');
+    doc.text('Cotización informativa. Vigencia de 7 días, sujeta a disponibilidad y cambios de precio.', x, pageH - 44);
+    doc.text('Plaza Distrito Marques, Querétaro  /  @jacaranda.flavors  /  WhatsApp 442 467 0397', x, pageH - 29);
+    derecha('Pág. ' + pagina, pageW - x, pageH - 29);
+  }
+  function cabecera(primera) {
+    doc.setFillColor('#fdf9f7');
+    doc.rect(0, 0, pageW, pageH, 'F');
+    doc.setTextColor('#875243');
+    doc.setFont('times', 'bold');
+    doc.setFontSize(primera ? 28 : 20);
+    doc.text('Jacaranda', x, y);
+    estilo('bold', primera ? 18 : 13);
+    derecha('Cotización', pageW - x, y);
+    estilo('normal', 10, '#755b53');
+    derecha(folio, pageW - x, y + 17);
+    if (!primera) { y += 36; return; }
+    estilo('normal', 9, '#875243');
+    doc.text('SHARING FLAVORS', x, y + 17, {charSpace: 1.7});
+    estilo('normal', 10, '#755b53');
+    derecha(fecha, pageW - x, y + 33);
+    y += 54;
+    var cliente = doc.splitTextToSize(_clienteCotizacion(), ancho - 202);
+    var alto = 48 + 13 * cliente.length;
+    doc.setFillColor('#ffffff');
+    doc.setDrawColor('#eaded9');
+    doc.roundedRect(x, y, ancho, alto, 8, 8, 'FD');
+    estilo('bold', 10);
+    doc.text('Cliente', x + 16, y + 22);
+    derecha('Total estimado', pageW - x - 16, y + 22);
+    estilo('normal', 10);
+    doc.text(cliente, x + 16, y + 40);
+    estilo('bold', 15, '#146344');
+    derecha(money(resumen.total), pageW - x - 16, y + 42);
+    y += alto + 20;
+  }
+  function encabezados() {
+    doc.setFillColor('#f3e9e5');
+    doc.roundedRect(x, y, ancho, 28, 6, 6, 'F');
+    estilo('bold', 9, '#704739');
+    doc.text('Producto', x + 10, y + 18);
+    derecha('Cant.', pageW - 246, y + 18);
+    derecha('Precio unitario', pageW - 154, y + 18);
+    derecha('Importe final', pageW - x - 10, y + 18);
+    y += 43;
+  }
+  function espacio(alto, conPartidas) {
+    if (y + alto <= pageH - 72) return;
+    pie();
     doc.addPage();
-    y = 58;
+    pagina++;
+    y = 42;
+    cabecera(false);
+    if (conPartidas) encabezados();
   }
 
-  doc.setFillColor(253, 249, 247);
-  doc.rect(0, 0, pageW, pageH, 'F');
-  doc.setTextColor(196, 152, 138);
-  doc.setFont('times', 'bold');
-  doc.setFontSize(28);
-  doc.text('Jacaranda', x, y);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setCharSpace(2);
-  doc.text('SHARING FLAVORS', x, y + 17);
-  doc.setCharSpace(0);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(74, 53, 48);
-  doc.text('Cotización', pageW - x, y, {align: 'right'});
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(160, 138, 132);
-  doc.text(folio, pageW - x, y + 18, {align: 'right'});
-  doc.text(new Date().toLocaleString('es-MX', {dateStyle: 'medium', timeStyle: 'short'}), pageW - x, y + 34, {align: 'right'});
-
-  y += 64;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(237, 227, 223);
-  doc.roundedRect(x, y, pageW - (x * 2), 62, 8, 8, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(74, 53, 48);
-  doc.text('Cliente', x + 16, y + 24);
-  doc.text('Total estimado', pageW - x - 16, y + 24, {align: 'right'});
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(92, 68, 64);
-  doc.text(_clienteCotizacion(), x + 16, y + 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.setTextColor(16, 185, 129);
-  doc.text(money(resumen.total), pageW - x - 16, y + 44, {align: 'right'});
-
-  y += 92;
-  doc.setFillColor(245, 238, 235);
-  doc.roundedRect(x, y, pageW - (x * 2), 28, 6, 6, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(196, 152, 138);
-  doc.text('Producto', x + 12, y + 18);
-  doc.text('Cant.', pageW - 228, y + 18, {align: 'right'});
-  doc.text('Precio', pageW - 164, y + 18, {align: 'right'});
-  doc.text('Total', pageW - x - 12, y + 18, {align: 'right'});
-  y += 40;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(74, 53, 48);
+  cabecera(true);
+  encabezados();
+  var altoTotales = resumen.descuento ? 102 : 80;
   for (var i = 0; i < resumen.items.length; i++) {
-    ensureSpace(pageH - 90);
     var it = resumen.items[i];
-    var nameLines = doc.splitTextToSize(it.nombre, 230);
-    doc.text(nameLines, x + 12, y);
-    doc.text(String(it.cantidad), pageW - 228, y, {align: 'right'});
-    doc.text(money(it.precio), pageW - 164, y, {align: 'right'});
-    doc.text(money(it.total), pageW - x - 12, y, {align: 'right'});
-    y += Math.max(22, nameLines.length * 12);
-    if (it.descuento > 0) {
-      doc.setFontSize(8);
-      doc.setTextColor(185, 28, 28);
-      doc.text('Descuento aplicado: -' + money(it.descuento), x + 12, y);
-      doc.setTextColor(74, 53, 48);
-      doc.setFontSize(9);
-      y += 14;
+    estilo('normal', 10);
+    var nombre = doc.splitTextToSize(it.nombre, 248);
+    var extra = [];
+    if (it.descuento > 0) extra.push('Descuento  -' + money(it.descuento));
+    if (it.recompensa > 0) extra.push('Recompensa sujeta a validación en caja  -' + money(it.recompensa));
+    var altoFila = nombre.length * 13 + extra.length * 13 + 14;
+    var ultima = i === resumen.items.length - 1;
+    espacio(altoFila + (ultima ? altoTotales + 6 : 0), true);
+    estilo('normal', 10);
+    doc.text(nombre, x + 10, y);
+    derecha(String(it.cantidad), pageW - 246, y);
+    derecha(money(it.precio), pageW - 154, y);
+    derecha(money(it.total), pageW - x - 10, y);
+    y += nombre.length * 13;
+    estilo('normal', 9, '#875243');
+    for (var j = 0; j < extra.length; j++) {
+      doc.text(extra[j], x + 10, y);
+      y += 13;
     }
-    line(y - 8);
+    linea(y - 3);
+    y += 14;
   }
-
-  y += 14;
-  ensureSpace(pageH - 170);
-  var tx = pageW - 240;
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(tx, y, 186, resumen.descuento > 0 ? 100 : 78, 8, 8, 'FD');
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(92, 68, 64);
-  doc.text('Subtotal', tx + 14, y + 24);
-  doc.text(money(resumen.subtotal), tx + 172, y + 24, {align: 'right'});
-  var totalY = y + 48;
-  if (resumen.descuento > 0) {
-    doc.text('Descuento', tx + 14, y + 48);
-    doc.text('-' + money(resumen.descuento), tx + 172, y + 48, {align: 'right'});
-    totalY = y + 72;
+  y += 6;
+  var tx = pageW - x - 222;
+  doc.setFillColor('#ffffff');
+  doc.roundedRect(tx, y, 222, altoTotales, 8, 8, 'FD');
+  function importe(label, monto, total) {
+    y += total ? 24 : 22;
+    estilo(total ? 'bold' : 'normal', total ? 13 : 10, total ? '#146344' : '#4a3530');
+    doc.text(label, tx + 14, y);
+    derecha(monto, pageW - x - 14, y);
   }
-  doc.text('IVA', tx + 14, totalY);
-  doc.text(money(resumen.iva), tx + 172, totalY, {align: 'right'});
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(196, 152, 138);
-  doc.text('TOTAL', tx + 14, totalY + 24);
-  doc.text(money(resumen.total), tx + 172, totalY + 24, {align: 'right'});
-
-  addFooter();
+  importe('Productos', money(resumen.bruto));
+  if (resumen.descuento > 0) importe('Descuentos', '-' + money(resumen.descuento));
+  importe('IVA', money(resumen.iva));
+  importe('Total', money(resumen.total), true);
+  pie();
   return {doc: doc, blob: doc.output('blob'), filename: filename, folio: folio, resumen: resumen};
 }
 
@@ -6149,24 +6159,44 @@ function _descargarBlob(blob, filename) {
   URL.revokeObjectURL(a.href);
 }
 
-function descargarCotizacionPDF() {
+var _cotizacionEnCurso = null;
+function prepararCotizacion(accion) {
+  var version = _versionSesion;
+  if (_cotizacionEnCurso === version) return;
+  if (!cart.length) return toast('Agrega productos al carrito para cotizar', true);
+  function seleccion() {
+    return JSON.stringify([document.getElementById('pos-cliente').value, _clienteCotizacion(),
+      _posFacturaIvaActiva, _posCanal, cart, descuentoRecompensaCarrito()]);
+  }
+  var original = seleccion();
+  _cotizacionEnCurso = version;
   toast('Preparando cotización...');
-  ensureJsPDF().then(function() {
-    try {
-      var q = _crearCotizacionPDF();
-      _descargarBlob(q.blob, q.filename);
-      toast('Cotización descargada');
-    } catch (e) {
-      toast(e.message || 'Error al cotizar', true);
-    }
+  return ensureJsPDF().then(function() {
+    if (_versionSesion !== version || !document.getElementById('pos').classList.contains('on')) return;
+    if (original !== seleccion()) return toast('Cambió el ticket. Revisa la cotización e inténtalo de nuevo.', true);
+    return accion(_crearCotizacionPDF());
   }).catch(function(e) {
-    toast(e.message || 'No se pudo cargar el generador de PDF', true);
+    if (_versionSesion !== version || e.name === 'AbortError') return;
+    if (e.name === 'NotAllowedError') {
+      toast('Vuelve a pulsar Enviar para compartir o guarda la cotización en PDF.', true);
+      return;
+    }
+    toast(e.message || 'No se pudo preparar la cotización', true);
+  }).finally(function() {
+    if (_cotizacionEnCurso === version) _cotizacionEnCurso = null;
+  });
+}
+
+function descargarCotizacionPDF() {
+  return prepararCotizacion(function(q) {
+    _descargarBlob(q.blob, q.filename);
+    toast('Cotización descargada');
   });
 }
 
 function _puedeCompartirArchivoNativo(file) {
   var ua = navigator.userAgent || '';
-  var esMovil = /Android|iPhone|iPad|iPod/i.test(ua);
+  var esMovil = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
   return esMovil &&
     navigator.share &&
     navigator.canShare &&
@@ -6188,31 +6218,18 @@ function abrirWhatsAppConFallback(txt) {
 }
 
 function enviarCotizacionWhatsApp() {
-  toast('Preparando cotización...');
-  ensureJsPDF().then(function() {
-    try {
-      var q = _crearCotizacionPDF();
-      var txt = _textoCotizacion(q.folio, q.resumen);
-      var file = new File([q.blob], q.filename, {type: 'application/pdf'});
-      if (_puedeCompartirArchivoNativo(file)) {
-        navigator.share({
-          title: 'Cotización Jacaranda',
-          text: txt,
-          files: [file]
-        }).catch(function() {});
-        return;
-      }
-      _descargarBlob(q.blob, q.filename);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).catch(function() {});
-      }
-      toast('PDF descargado; adjúntalo en WhatsApp');
-      abrirWhatsAppConFallback(txt);
-    } catch (e) {
-      toast(e.message || 'Error al enviar cotización', true);
+  return prepararCotizacion(function(q) {
+    var txt = _textoCotizacion(q.folio, q.resumen);
+    var file = new File([q.blob], q.filename, {type: 'application/pdf'});
+    if (_puedeCompartirArchivoNativo(file)) {
+      return navigator.share({title: 'Cotización Jacaranda', text: txt, files: [file]});
     }
-  }).catch(function(e) {
-    toast(e.message || 'No se pudo cargar el generador de PDF', true);
+    _descargarBlob(q.blob, q.filename);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).catch(function() {});
+    }
+    toast('PDF descargado. Adjúntalo en WhatsApp.');
+    abrirWhatsAppConFallback(txt);
   });
 }
 
@@ -16570,7 +16587,7 @@ function cargarClientesPOS(refrescarSeleccion) {
     var opts = '<option value="">P\u00fablico general</option>';
     for (var i = 0; i < clientes.length; i++) {
       var c = clientes[i];
-      opts += '<option value="' + c.id + '">' + escHtml(c.nombre) + (c.puntos_acumulados ? ' (' + c.puntos_acumulados + ' pts)' : '') + '</option>';
+      opts += '<option value="' + c.id + '" data-nombre="' + escHtml(c.nombre) + '">' + escHtml(c.nombre) + (c.puntos_acumulados ? ' (' + c.puntos_acumulados + ' pts)' : '') + '</option>';
     }
     sel.innerHTML = opts;
     if (seleccionado) {
