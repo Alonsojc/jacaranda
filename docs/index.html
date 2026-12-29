@@ -930,9 +930,34 @@ table.tbl th,table.tbl td{font-size:.8rem}
 #modal-desc .modal-buttons{padding:.85rem 0 0}
 #md-aplicar:disabled{opacity:.55;cursor:default}
 #modal-confirmacion #confirm-accept:not(.confirm-danger){background:#805348;color:#fff}
+#inv-conteo{max-width:760px;margin:0 auto}
+@media(max-width:540px){
+#inv>.section-tabs{display:grid;grid-template-columns:1.18fr .9fr 1fr}
+#inv>.section-tabs .tab:not([hidden]){display:grid;place-items:center;min-width:0;min-height:46px;white-space:normal;text-align:center;padding:.35rem .15rem!important;color:#78594e}
+#inv>.section-tabs .tab.active{background:#805348;color:#fff}
+}
+#inv-conteo p,#conteo-pie,.conteo-fila small{font-size:.86rem;line-height:1.45;color:#6b524a}
+.conteo-opciones,#conteo-pie{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.6rem 0}
+#conteo-buscar,.conteo-input{border:1px solid #c7ada4;background:#fff;border-radius:8px;min-height:44px;font:inherit;font-size:16px;color:var(--dk);padding:.45rem;min-width:0}
+#conteo-buscar{flex:1}
+#conteo-actualizar{margin:0;width:auto;min-height:44px;color:#74463a;border-color:#c7ada4}
+#conteo-list{max-height:52vh;overflow-y:auto;overscroll-behavior:contain}
+.conteo-fila{display:grid;grid-template-columns:minmax(0,1fr) clamp(88px,22%,122px);gap:.7rem;align-items:center;border-top:1px solid var(--brd);padding:.55rem .2rem;font-size:.93rem;overflow-wrap:anywhere}
+.conteo-fila[hidden],#inv-conteo [hidden]{display:none}
+.conteo-fila small{display:block}
+.conteo-input{width:100%;text-align:center;font-variant-numeric:tabular-nums}
+.conteo-input[aria-invalid="true"]{border:2px solid #a31e24}
+#inv-conteo .conteo-error,#inv-conteo .conteo-dif{color:#a31e24;font-weight:600}
+#conteo-pie{justify-content:space-between}
+#conteo-pie label{display:flex;align-items:center;gap:.4rem;min-height:40px;cursor:pointer}
+#conteo-pie input{width:18px;height:18px;accent-color:#805348}
+#conteo-guardar{background:#805348;color:#fff}
+#conteo-guardar:disabled{opacity:.58;cursor:default}
+#confirm-detail{white-space:pre-line;max-height:34vh;overflow-y:auto;overflow-wrap:anywhere}
 </style>
 <script defer src="js/jacaranda-core.js?v=jacaranda-v143"></script>
 <script defer src="js/egresos-import.js?v=jacaranda-v143"></script>
+<script defer src="js/conteo.js?v=jacaranda-v143"></script>
 <link rel="stylesheet" href="css/asistencia.css?v=jacaranda-v143">
 <script defer src="js/asistencia.js?v=jacaranda-v143"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -1469,11 +1494,21 @@ table.tbl th,table.tbl td{font-size:.8rem}
 </div>
 
 <div id="inv-conteo" style="display:none">
-<p style="font-size:.83rem;color:var(--mut);margin-bottom:.8rem">Conteo nocturno: cuenta lo que queda en el mostrador y compara con lo esperado.</p>
 <div class="card">
-<h3>Conteo de productos</h3>
-<div id="conteo-list"><p style="color:var(--mut);font-size:.83rem">Cargando productos...</p></div>
-<button class="cobrar" style="margin-top:.8rem" onclick="guardarConteo()">Guardar Conteo</button>
+  <h3>Conteo de productos</h3>
+  <p id="conteo-instrucciones">Escribe las piezas que contaste. El 0 indica que no queda ninguna. Los campos en blanco no cambian el inventario.</p>
+  <div class="conteo-opciones">
+    <input id="conteo-buscar" type="search" placeholder="Buscar producto" aria-label="Buscar producto en el conteo" oninput="filtrarConteo()">
+    <button type="button" id="conteo-actualizar" class="limpiar" onclick="cargarConteo()">Actualizar</button>
+  </div>
+  <p id="conteo-estado" role="status" aria-live="polite"></p>
+  <div id="conteo-list"></div>
+  <p id="conteo-vacio" hidden>Sin productos para esta búsqueda.</p>
+  <div id="conteo-pie">
+    <label><input type="checkbox" id="conteo-filtro" onchange="filtrarConteo()"> Solo capturados</label>
+    <span id="conteo-resumen" aria-live="polite"></span>
+  </div>
+  <button type="button" class="cobrar" id="conteo-guardar" onclick="guardarConteo()" disabled>Guardar conteo</button>
 </div>
 </div>
 
@@ -3879,6 +3914,7 @@ function invalidarTareasSesion() {
   document.getElementById('hv-paginacion').textContent = '';
   document.getElementById('ped-paginacion').textContent = '';
   detenerPollPedidos();
+  if (typeof reiniciarConteo === 'function') reiniciarConteo();
   document.getElementById('ped-list').textContent = '';
   document.getElementById('ped-cal-content').textContent = '';
   document.getElementById('ped-reservas').innerHTML = '';
@@ -10926,7 +10962,11 @@ function invTab(tab) {
     if (_invProds.length) renderCompraProductos();
     else cargarProductos();
   }
-  if (tab === 'conteo') cargarConteo();
+  if (tab === 'conteo') {
+    if (typeof cargarConteo === 'function') return cargarConteo();
+    document.getElementById('conteo-estado').textContent = 'No se cargó el conteo. Vuelve a abrir la aplicación con conexión.';
+    document.getElementById('conteo-actualizar').disabled = true;
+  }
 }
 
 function actualizarCantidadCompraProducto(productoId, value) {
@@ -11452,64 +11492,6 @@ async function hornearMasivo() {
   .catch(function(e) {
     toast(mensajeFaltantesHorneado(e), true);
   });
-}
-
-// ─── Conteo nocturno ─────────────────────────────────────────────
-function cargarConteo() {
-  apiListaCompleta('/inventario/productos').then(function(prods) {
-    var h = '<table class="tbl"><tr><th>Producto</th><th>Sistema</th><th>Conteo real</th><th>Dif</th></tr>';
-    for (var i = 0; i < prods.length; i++) {
-      var p = prods[i];
-      if (!p.activo) continue;
-      var stock = Math.round(parseFloat(p.stock_actual) || 0);
-      h += '<tr>';
-      h += '<td><strong>' + p.nombre + '</strong></td>';
-      h += '<td style="color:var(--mut)">' + stock + ' pzas</td>';
-      h += '<td><input type="number" data-pid="' + p.id + '" data-esperado="' + stock + '" class="conteo-input" value="' + stock + '" min="0" style="width:70px;padding:.3rem .5rem;border:1px solid var(--brd);border-radius:6px;font-size:.85rem;text-align:center" oninput="calcDifConteo(this)"></td>';
-      h += '<td class="conteo-dif" style="font-weight:600">0</td>';
-      h += '</tr>';
-    }
-    h += '</table>';
-    document.getElementById('conteo-list').innerHTML = h;
-  }).catch(function() {
-    document.getElementById('conteo-list').innerHTML = '<p style="color:var(--mut)">Error al cargar</p>';
-  });
-}
-
-function calcDifConteo(input) {
-  var esperado = parseInt(input.getAttribute('data-esperado')) || 0;
-  var contado = parseInt(input.value) || 0;
-  var dif = contado - esperado;
-  var td = input.parentElement.nextElementSibling;
-  td.textContent = (dif > 0 ? '+' : '') + dif;
-  td.style.color = dif === 0 ? 'var(--grn)' : '#b91c1c';
-}
-
-function guardarConteo() {
-  var inputs = document.querySelectorAll('.conteo-input');
-  var conteos = [];
-  for (var i = 0; i < inputs.length; i++) {
-    conteos.push({
-      producto_id: parseInt(inputs[i].getAttribute('data-pid')),
-      cantidad_contada: parseInt(inputs[i].value) || 0,
-    });
-  }
-  if (!conteos.length) return;
-  api('POST', '/inventario/conteo-nocturno', conteos).then(function(r) {
-    toast(r.mensaje);
-    var difs = r.resultados.filter(function(x) { return x.diferencia !== 0; });
-    if (difs.length) {
-      var msg = 'Diferencias: ' + difs.map(function(d) { return d.producto + ' (' + (d.diferencia > 0 ? '+' : '') + d.diferencia + ')'; }).join(', ');
-      mostrarAviso({
-        title: 'Diferencias de conteo',
-        message: 'Conteo guardado con diferencias.',
-        detail: msg,
-        icon: '!'
-      });
-    }
-    cargarProductos();
-    cargarPOSProductos();
-  }).catch(function(e) { toast(e.message || 'Error al guardar conteo', true); });
 }
 
 // ─── Exportar corte ──────────────────────────────────────────────

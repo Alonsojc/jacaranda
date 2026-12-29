@@ -8,6 +8,7 @@ const STATIC_ASSETS = [
   './favicon.svg',
   './js/jacaranda-core.js?v=jacaranda-v143',
   './js/egresos-import.js?v=jacaranda-v143',
+  './js/conteo.js?v=jacaranda-v143',
   './js/asistencia.js?v=jacaranda-v143',
   './css/asistencia.css?v=jacaranda-v143',
   './icons/lucide/download.svg',
