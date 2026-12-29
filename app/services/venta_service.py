@@ -16,7 +16,7 @@ from app.core.database import bloquear_transaccion
 from app.models.venta import (
     Venta, DetalleVenta, PagoVenta, CorteCaja, MetodoPago, EstadoVenta, TerminalPago
 )
-from app.models.inventario import Producto, TipoMovimiento
+from app.models.inventario import Producto
 from app.models.cliente import Cliente
 from app.schemas.venta import VentaCreate, CorteCajaCreate, CorteCajaUpdate
 from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
@@ -566,7 +566,7 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
             ))
 
     registrar_movimientos_venta(
-        db, [(productos_por_id[d.producto_id], d.cantidad) for d in detalles],
+        db, salidas=[(productos_por_id[d.producto_id], d) for d in detalles],
         referencia=f"Venta {folio}", usuario_id=usuario_id,
     )
 
@@ -801,9 +801,8 @@ def cancelar_venta(
     if len(productos) != len(ids):
         raise ValueError("Producto no encontrado")
     registrar_movimientos_venta(
-        db, [(productos[d.producto_id], d.cantidad) for d in venta.detalles],
+        db, devoluciones=[(productos[d.producto_id], d) for d in venta.detalles],
         referencia=f"Cancelación venta {venta.folio}", usuario_id=usuario_id,
-        tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
     )
 
     if venta.cliente_id:

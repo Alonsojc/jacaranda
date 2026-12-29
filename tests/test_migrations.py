@@ -10,7 +10,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ALEMBIC_HEAD = "6f4dc29ed853 (head)"
+ALEMBIC_HEAD = "7c91b5d8f403 (head)"
 
 
 def _run(command: list[str], database_url: str) -> subprocess.CompletedProcess[str]:
@@ -520,3 +520,29 @@ def test_alembic_recreates_empty_legacy_pedido_detail_table(tmp_path):
     assert detalle_info["id"][5] == 1  # primary key
     assert pedido_info["cliente_telefono"][3] == 0
     assert pedido_info["productos"][3] == 0
+
+
+def test_migracion_empaques_conserva_partidas_y_no_inventa_datos_historicos(tmp_path):
+    db_path = tmp_path / "empaques.db"
+    url = f"sqlite:///{db_path}"
+    tablas = ("detalles_venta", "detalles_cafeteria_venta")
+    with sqlite3.connect(db_path) as conn:
+        conn.executescript("""
+            CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY);
+            INSERT INTO alembic_version VALUES ('6f4dc29ed853');
+        """)
+        for tabla in tablas:
+            conn.execute(f"CREATE TABLE {tabla} (id INTEGER PRIMARY KEY, cantidad NUMERIC(10,4))")
+            conn.execute(f"INSERT INTO {tabla} VALUES (1, 3)")
+    _run([sys.executable, "-m", "alembic", "upgrade", "head"], url)
+    with sqlite3.connect(db_path) as conn:
+        for tabla in tablas:
+            assert conn.execute(f"SELECT * FROM {tabla}").fetchall() == [(1, 3, None, None)]
+            conn.execute(f"INSERT INTO {tabla} VALUES (2, 3, 12, 1.5)")
+    _run([sys.executable, "-m", "alembic", "downgrade", "6f4dc29ed853"], url)
+    _run([sys.executable, "-m", "alembic", "upgrade", "head"], url)
+    with sqlite3.connect(db_path) as conn:
+        for tabla in tablas:
+            assert conn.execute(f"SELECT * FROM {tabla} ORDER BY id").fetchall() == [
+                (1, 3, None, None), (2, 3, 12, 1.5),
+            ]

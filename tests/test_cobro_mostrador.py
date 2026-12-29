@@ -135,3 +135,40 @@ def test_error_de_auditoria_revierte_productos_empaques_y_ticket(db, admin_user,
     assert db.query(Venta).count() == db.query(MovimientoInventario).count() == 0
     assert db.get(Ingrediente, caja_id).stock_actual == 200
     assert [db.get(Producto, pid).stock_actual for pid in ids] == [10, 10]
+
+
+@pytest.mark.parametrize("cafeteria", [False, True])
+@pytest.mark.parametrize("usaba_empaque", [False, True])
+def test_devolucion_conserva_el_empaque_del_dia_de_la_venta(db, admin_user, cafeteria, usaba_empaque):
+    from app.models.cafeteria import CafeteriaCliente
+    from app.schemas.cafeteria import CafeteriaVentaCreate
+    from app.services import cafeteria_service
+
+    caja_id, ids = catalogo(db, 1)
+    producto = db.get(Producto, ids[0])
+    if not usaba_empaque:
+        producto.caja_ingrediente_id = None
+    nueva = Ingrediente(nombre="Caja nueva", unidad_medida=UnidadMedida.CAJA, es_empaque=True, stock_actual=80)
+    cliente = CafeteriaCliente(nombre="Café de prueba")
+    db.add_all([cliente, nueva])
+    db.commit()
+
+    detalles = [{"producto_id": producto.id, "cantidad": 3}]
+    if cafeteria:
+        servicio = cafeteria_service
+        venta = servicio.crear_venta(db, CafeteriaVentaCreate(
+            cafeteria_id=cliente.id, cafeteria_nombre=cliente.nombre, detalles=detalles,
+        ), admin_user.id)
+    else:
+        servicio = venta_service
+        venta = servicio.procesar_venta(db, VentaCreate(monto_recibido=100, detalles=detalles), admin_user.id)
+    assert db.get(Ingrediente, caja_id).stock_actual == (Decimal("198.5") if usaba_empaque else 200)
+    producto.caja_ingrediente_id = nueva.id
+    producto.caja_cantidad = 2
+    db.commit()
+
+    servicio.cancelar_venta(db, venta.id, admin_user.id, "Cambio del cliente")
+    assert producto.stock_actual == 10
+    assert db.get(Ingrediente, caja_id).stock_actual == 200
+    assert nueva.stock_actual == 80
+    assert db.query(MovimientoInventario).count() == (4 if usaba_empaque else 2)

@@ -274,7 +274,7 @@ def _descontar_inventario_pedido_entregado(
     if any(d.producto_id not in productos for d in detalles):
         raise ValueError("Producto no encontrado")
     registrar_movimientos_venta(
-        db, [(productos[d.producto_id], Decimal(d.cantidad)) for d in detalles],
+        db, salidas=[(productos[d.producto_id], d) for d in detalles],
         referencia=f"Pedido {pedido.folio}", usuario_id=usuario_id, notas="Entrega de pedido",
     )
 

@@ -422,3 +422,18 @@ def test_revision_and_cut_snapshot_are_serialized_on_sqlite_file(tmp_path, admin
         with pytest.raises(ValueError, match="Reabre primero"):
             svc.editar_ticket(first, venta.id, VentaEdicion(**payload(venta, "precios", precio_unitario="160")), user_id)
     engine.dispose()
+
+
+def test_cambiar_producto_y_luego_cancelar_revierte_los_empaques_realmente_usados(db, admin_user, ticket):
+    from app.services.venta_service import cancelar_venta
+
+    venta, productos, cajas = ticket
+    productos[0].caja_ingrediente_id = cajas[1].id
+    db.commit()
+    corregida = corregir(db, admin_user, venta, producto_id=productos[1].id)
+    assert [c.stock_actual for c in cajas] == [20, 18]
+    productos[1].caja_cantidad = 3
+    db.commit()
+    cancelar_venta(db, corregida.id, admin_user.id, "Cambio de pedido")
+    assert [c.stock_actual for c in cajas] == [20, 20]
+    assert [p.stock_actual for p in productos] == [10, 10]

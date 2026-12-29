@@ -17,7 +17,6 @@ from app.models.cafeteria import (
     EstadoCuentaCafeteria,
     PagoCafeteriaVenta,
 )
-from app.models.inventario import TipoMovimiento
 from app.schemas.cafeteria import (
     CafeteriaClienteCreate,
     CafeteriaClienteUpdate,
@@ -397,7 +396,7 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
         detalle.venta_id = venta.id
         db.add(detalle)
     registrar_movimientos_venta(
-        db, [(productos_por_id[d.producto_id], d.cantidad) for d in detalles],
+        db, salidas=[(productos_por_id[d.producto_id], d) for d in detalles],
         referencia=f"Cafetería {venta.folio}", usuario_id=usuario_id,
     )
 
@@ -664,9 +663,8 @@ def cancelar_venta(
     if len(productos) != len(ids):
         raise ValueError("Producto no encontrado")
     registrar_movimientos_venta(
-        db, [(productos[d.producto_id], d.cantidad) for d in venta.detalles],
+        db, devoluciones=[(productos[d.producto_id], d) for d in venta.detalles],
         referencia=f"Cancelación cafetería {venta.folio}", usuario_id=usuario_id,
-        tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
     )
     registrar_evento(
         db,

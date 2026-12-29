@@ -3,6 +3,7 @@ Servicio de gestión de inventario.
 Control de stock, movimientos, alertas de mínimos y trazabilidad por lote.
 """
 
+from collections.abc import Sequence
 from decimal import Decimal
 from datetime import date
 import re
@@ -11,6 +12,9 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import and_, func
 
 from app.core.time_utils import operation_today
+from app.models.cafeteria import DetalleCafeteriaVenta
+from app.models.pedido import DetallePedido
+from app.models.venta import DetalleVenta
 from app.models.inventario import (
     Ingrediente, Producto, MovimientoInventario, LoteIngrediente,
     CategoriaProducto, FamiliaProducto, Proveedor, TipoMovimiento, UnidadMedida,
@@ -830,17 +834,62 @@ def bloquear_productos(db: Session, ids: set[int]) -> dict[int, Producto]:
     return {p.id: p for p in productos}
 
 
+PartidaVenta = tuple[Producto, DetalleVenta | DetalleCafeteriaVenta | DetallePedido]
+
+
+def _empaque_partida(
+    producto: Producto, detalle: DetalleVenta | DetalleCafeteriaVenta | DetallePedido,
+    referencia: str, tipo: TipoMovimiento,
+) -> MovimientoCreate | None:
+    # Las partidas anteriores a la migración conservan el criterio que usaban al cancelarse.
+    if (tipo == TipoMovimiento.ENTRADA_DEVOLUCION and not isinstance(detalle, DetallePedido)
+            and detalle.empaque_consumido is not None):
+        caja_id = detalle.empaque_ingrediente_id
+        cantidad = detalle.empaque_consumido
+    else:
+        caja_id = producto.caja_ingrediente_id
+        cantidad = (producto.caja_cantidad or 0) * detalle.cantidad if caja_id else 0
+        if tipo == TipoMovimiento.SALIDA_VENTA and not isinstance(detalle, DetallePedido):
+            detalle.empaque_ingrediente_id = caja_id if cantidad > 0 else None
+            detalle.empaque_consumido = cantidad
+
+    if not cantidad:
+        return None
+    if not caja_id or cantidad < 0 or cantidad >= 100_000_000:
+        raise ValueError(f"Revisa el empaque de '{producto.nombre}' y su cantidad")
+    return MovimientoCreate(
+        tipo=tipo, ingrediente_id=caja_id, cantidad=cantidad, referencia=referencia,
+        notas=f"Empaque para {producto.nombre}",
+    )
+
+
 def registrar_movimientos_venta(
     db: Session,
-    partidas: list[tuple[Producto, Decimal]],
+    *,
     referencia: str,
     usuario_id: int | None,
-    *,
-    tipo: TipoMovimiento = TipoMovimiento.SALIDA_VENTA,
+    salidas: Sequence[PartidaVenta] = (),
+    devoluciones: Sequence[PartidaVenta] = (),
     notas: str | None = None,
+    permitir_stock_negativo: bool = True,
 ) -> None:
-    """Productos de bloquear_productos y sus empaques, sin confirmar la transacción."""
-    caja_ids = {p.caja_ingrediente_id for p, _ in partidas if p.caja_ingrediente_id and p.caja_cantidad > 0}
+    """Partidas ya bloqueadas. En un cambio se devuelve todo antes de descontar."""
+    pendientes = []
+    caja_ids = set()
+    for tipo, partidas in (
+        (TipoMovimiento.ENTRADA_DEVOLUCION, devoluciones),
+        (TipoMovimiento.SALIDA_VENTA, salidas),
+    ):
+        for producto, detalle in partidas:
+            movimiento = MovimientoCreate(
+                tipo=tipo, producto_id=producto.id, cantidad=detalle.cantidad,
+                referencia=referencia, notas=notas,
+            )
+            empaque = _empaque_partida(producto, detalle, referencia, tipo)
+            if empaque:
+                caja_ids.add(empaque.ingrediente_id)
+            pendientes.append((producto, movimiento, empaque))
+
     cajas = {}
     if caja_ids:
         cajas = {c.id: c for c in db.query(Ingrediente).filter(Ingrediente.id.in_(caja_ids)).order_by(
@@ -850,15 +899,11 @@ def registrar_movimientos_venta(
             _validar_empaque(cajas.get(caja_id), None)
 
     movimientos = []
-    for producto, cantidad in partidas:
-        salida = MovimientoCreate(tipo=tipo, producto_id=producto.id, cantidad=cantidad,
-                                  referencia=referencia, notas=notas)
-        movimientos.append(_aplicar_movimiento(producto, salida, usuario_id, permitir_stock_negativo=True))
-        empaque = _movimiento_empaque(producto, cantidad, referencia, tipo)
+    for producto, movimiento, empaque in pendientes:
+        permitir = permitir_stock_negativo or movimiento.tipo == TipoMovimiento.ENTRADA_DEVOLUCION
+        movimientos.append(_aplicar_movimiento(producto, movimiento, usuario_id, permitir))
         if empaque:
-            movimientos.append(_aplicar_movimiento(
-                cajas[empaque.ingrediente_id], empaque, usuario_id, permitir_stock_negativo=True,
-            ))
+            movimientos.append(_aplicar_movimiento(cajas[empaque.ingrediente_id], empaque, usuario_id, permitir))
     _guardar_movimientos(db, movimientos, usuario_id)
 
 
@@ -944,44 +989,6 @@ def registrar_compra_productos(
         "total_piezas": total_piezas,
         "detalles": detalles,
     }
-
-
-def registrar_empaque_producto(
-    db: Session,
-    producto: Producto,
-    cantidad_productos: Decimal,
-    referencia: str,
-    usuario_id: int | None = None,
-    *,
-    tipo: TipoMovimiento = TipoMovimiento.SALIDA_VENTA,
-    commit: bool = False,
-    permitir_stock_negativo: bool = True,
-) -> MovimientoInventario | None:
-    """Registra consumo/devolución del empaque ligado a un producto."""
-    empaque = _movimiento_empaque(producto, cantidad_productos, referencia, tipo)
-    if not empaque:
-        return None
-    _validar_caja_ingrediente(db, empaque.ingrediente_id, producto.caja_cantidad)
-    return registrar_movimiento(
-        db, empaque, usuario_id, commit=commit, permitir_stock_negativo=permitir_stock_negativo,
-    )
-
-
-def _movimiento_empaque(
-    producto: Producto, cantidad_productos: Decimal, referencia: str, tipo: TipoMovimiento,
-) -> MovimientoCreate | None:
-    caja_id = producto.caja_ingrediente_id
-    caja_cantidad = Decimal(str(producto.caja_cantidad or 0))
-    cantidad_productos = Decimal(str(cantidad_productos or 0))
-    if not caja_id or caja_cantidad <= 0 or cantidad_productos <= 0:
-        return None
-    return MovimientoCreate(
-        tipo=tipo,
-        ingrediente_id=caja_id,
-        cantidad=caja_cantidad * cantidad_productos,
-        referencia=referencia,
-        notas=f"Empaque para {producto.nombre}",
-    )
 
 
 def listar_movimientos(

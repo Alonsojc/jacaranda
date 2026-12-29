@@ -117,6 +117,9 @@ class DetalleCafeteriaVenta(Base):
     producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"), index=True)
 
     cantidad: Mapped[Decimal] = mapped_column(Numeric(10, 4))
+    # Cantidad total de la partida. Cero indica sin empaque, NULL es una venta anterior.
+    empaque_ingrediente_id: Mapped[int | None] = mapped_column(Integer)
+    empaque_consumido: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
     precio_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     tasa_iva: Mapped[Decimal] = mapped_column(Numeric(6, 4), default=Decimal("0"))
