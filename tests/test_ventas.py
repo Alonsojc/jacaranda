@@ -349,6 +349,47 @@ class TestVentas:
         }, headers=auth_headers)
         assert resp.status_code == 400
 
+    @pytest.mark.parametrize("cambio", ["transferencia", "cancelacion", "forma_pago"])
+    def test_corte_rechaza_cambios_antes_de_retirar_efectivo(self, client, auth_headers, cambio):
+        base = "/api/v1/punto-de-venta"
+        prod_id = self._crear_producto(client, auth_headers, "CIERRE")
+        self._agregar_stock(client, auth_headers, prod_id, 10)
+
+        def turno():
+            r = client.get(f"{base}/corte-caja/vista", headers=auth_headers).json()["resumen"]
+            return {"fecha": r["fecha"], "numero": r["siguiente_turno"], "totales": {
+                k: v for k, v in r.items()
+                if k.startswith("total_ventas") or k in ("numero_ventas", "numero_cancelaciones")
+            }}
+
+        datos = {
+            "turno_esperado": turno(),
+            "fondo_inicial": "2000.00", "efectivo_real": "2000.00",
+            "retiros": "200.00", "fondo_entregado": "1800.00", "recibido_por": "Resguardo",
+        }
+        venta = client.post(f"{base}/ventas", headers=auth_headers, json={
+            "metodo_pago": "03", "monto_recibido": "15.00",
+            "detalles": [{"producto_id": prod_id, "cantidad": 1}],
+        })
+        assert venta.status_code == 201, venta.text
+        if cambio == "cancelacion":
+            assert client.post(
+                f"{base}/ventas/{venta.json()['id']}/cancelar", headers=auth_headers,
+                json={"motivo": "Cancelación tras mostrar el turno"},
+            ).status_code == 200
+        if cambio == "forma_pago":
+            datos["turno_esperado"] = turno()
+            datos["turno_esperado"]["totales"].update(total_ventas_transferencia="0", total_ventas_clip="15")
+        viejo = client.post(f"{base}/corte-caja", headers=auth_headers, json=datos)
+        assert viejo.status_code == 409, viejo.text
+        assert "totales" in viejo.json()["detail"]
+        assert client.get(f"{base}/cortes-caja", headers=auth_headers).json() == []
+        datos["turno_esperado"] = turno()
+        nuevo = client.post(f"{base}/corte-caja", headers=auth_headers, json=datos)
+        assert nuevo.status_code == 201, nuevo.text
+        assert nuevo.json()["numero_cancelaciones"] == int(cambio == "cancelacion")
+        assert nuevo.json()["retiros"] == "200.00"
+
     def test_cancelar_venta(self, client, auth_headers):
         pid = self._crear_producto(client, auth_headers, "PAN-004")
         self._agregar_stock(client, auth_headers, pid, 20)
