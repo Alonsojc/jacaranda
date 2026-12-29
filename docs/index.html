@@ -7635,13 +7635,19 @@ function mostrarTicket(venta) {
     }
     _ultimoTicket = tk;
     renderTicket(tk);
-    actualizarBotonEditarTicket(false);
+    var bloqueado = tk.estado === 'pendiente' || tk.estado === 'cancelada';
+    document.getElementById('mt-facturar-wrap').style.display = bloqueado ? 'none' : 'block';
+    actualizarBotonEditarTicket(bloqueado);
   }).catch(function() {
     if (!cargaTicketVigente(secuencia, version, venta.id)) return;
     // Fallback: show basic info from venta response
     var cambio = parseFloat(venta.cambio) || 0;
     var h = '';
     h += '<div class="srow"><span>Total</span><span class="green" style="font-size:1.2rem">$' + fmt(venta.total) + '</span></div>';
+    if (Number(venta.descuento) > 0) {
+      h += '<div class="srow"><span>Antes del descuento</span><span>$' + fmt(Number(venta.subtotal) + Number(venta.descuento)) + '</span></div>';
+      h += '<div class="srow"><span>Descuento</span><span>-$' + fmt(venta.descuento) + '</span></div>';
+    }
     h += '<div class="srow"><span>Subtotal</span><span>$' + fmt(venta.subtotal) + '</span></div>';
     h += '<div class="srow"><span>IVA</span><span>$' + fmt(venta.total_impuestos) + '</span></div>';
     h += '<div class="srow"><span>M\u00e9todo</span><span>' + escHtml(etiquetaPagoVenta(venta)) + '</span></div>';
@@ -7659,14 +7665,23 @@ var _ultimoTicket = null;
 
 function renderTicket(tk) {
   var h = '';
-  h += '<div class="srow"><span>Total</span><span class="green" style="font-size:1.2rem">' + tk.total + '</span></div>';
-  h += '<div class="srow"><span>Subtotal</span><span>' + tk.subtotal + '</span></div>';
-  if (tk.descuento && tk.descuento !== '$0.00') h += '<div class="srow"><span>Descuento</span><span style="color:#b91c1c">-' + tk.descuento + '</span></div>';
+  if (tk.estado === 'pendiente' || tk.estado === 'cancelada') {
+    var titulo = document.getElementById('mt-titulo');
+    titulo.textContent = tk.estado === 'pendiente' ? 'Pago pendiente' : 'Venta cancelada';
+    titulo.style.color = '#9e352d';
+    document.getElementById('mt-icon').textContent = tk.estado === 'pendiente' ? '⌛' : '×';
+  }
+  if (tk.descuento && tk.descuento !== '$0.00') {
+    if (tk.subtotal_antes_descuento) h += '<div class="srow"><span>Antes del descuento</span><span>' + escHtml(tk.subtotal_antes_descuento) + '</span></div>';
+    h += '<div class="srow"><span>Descuento</span><span style="color:#b91c1c">-' + escHtml(tk.descuento) + '</span></div>';
+  }
+  h += '<div class="srow"><span>Subtotal</span><span>' + escHtml(tk.subtotal) + '</span></div>';
   if (tk.recompensa_lealtad && tk.recompensa_lealtad.canjeada) {
     h += '<div class="srow"><span>Recompensa</span><span style="color:var(--grn)">🎁 ' + escHtml(tk.recompensa_lealtad.nombre || 'Pastel chico gratis') + '</span></div>';
   }
-  h += '<div class="srow"><span>IVA</span><span>' + tk.iva + '</span></div>';
-  h += '<div class="srow"><span>M\u00e9todo</span><span>' + tk.metodo_pago + '</span></div>';
+  h += '<div class="srow"><span>IVA</span><span>' + escHtml(tk.iva) + '</span></div>';
+  h += '<div class="srow"><span>Total</span><span class="green" style="font-size:1.2rem">' + escHtml(tk.total) + '</span></div>';
+  h += '<div class="srow"><span>M\u00e9todo</span><span>' + escHtml(tk.metodo_pago) + '</span></div>';
   var refTicket = '';
   if (tk.pagos && tk.pagos.length) {
     for (var j = 0; j < tk.pagos.length; j++) {
@@ -7674,8 +7689,8 @@ function renderTicket(tk) {
     }
   }
   if (refTicket) h += '<div class="srow"><span>Referencia</span><span>' + escHtml(refTicket) + '</span></div>';
-  if (tk.monto_recibido && tk.monto_recibido !== '$0.00') h += '<div class="srow"><span>Recibido</span><span>' + tk.monto_recibido + '</span></div>';
-  if (tk.cambio && tk.cambio !== '$0.00') h += '<div class="srow"><span>Cambio</span><span style="color:var(--grn);font-weight:700">' + tk.cambio + '</span></div>';
+  if (tk.monto_recibido && tk.monto_recibido !== '$0.00') h += '<div class="srow"><span>Recibido</span><span>' + escHtml(tk.monto_recibido) + '</span></div>';
+  if (tk.cambio && tk.cambio !== '$0.00') h += '<div class="srow"><span>Cambio</span><span style="color:var(--grn);font-weight:700">' + escHtml(tk.cambio) + '</span></div>';
   document.getElementById('mt-detalles').innerHTML = h;
   // Products list
   var p = '';
@@ -7683,7 +7698,8 @@ function renderTicket(tk) {
     p += '<div style="border-top:1px solid var(--brd);padding-top:.5rem;margin-top:.3rem">';
     for (var i = 0; i < tk.productos.length; i++) {
       var pr = tk.productos[i];
-      p += '<div class="srow"><span>' + pr.cantidad + 'x ' + pr.nombre + '</span><span>$' + fmt(pr.subtotal) + '</span></div>';
+      var ajuste = Number(pr.descuento) > 0 ? '<small style="display:block">Descuento incluido de $' + fmt(pr.descuento) + '</small>' : '';
+      p += '<div class="srow"><span>' + fmtQty(pr.cantidad) + 'x ' + escHtml(pr.nombre) + ajuste + '</span><span>$' + fmt(pr.subtotal) + '</span></div>';
     }
     p += '</div>';
   }
@@ -7719,11 +7735,14 @@ function verTicket(ventaId, cancelada) {
     if (!tk || !tk.folio || !Array.isArray(tk.productos)) throw new Error('No se pudo leer el ticket');
     _ultimoTicket = tk;
     _mtFolio = tk.folio;
+    if (!tk.estado && cancelada) tk.estado = 'cancelada';
+    cancelada = tk.estado === 'cancelada';
+    var bloqueado = cancelada || tk.estado === 'pendiente';
     document.getElementById('mt-folio').textContent = tk.folio;
     renderTicket(tk);
-    document.getElementById('mt-cancel-wrap').style.display = cancelada ? 'none' : 'block';
-    document.getElementById('mt-facturar-wrap').style.display = cancelada ? 'none' : 'block';
-    actualizarBotonEditarTicket(cancelada);
+    document.getElementById('mt-cancel-wrap').style.display = cancelada || (window._permisos || {}).pos !== 'editar' ? 'none' : 'block';
+    document.getElementById('mt-facturar-wrap').style.display = bloqueado ? 'none' : 'block';
+    actualizarBotonEditarTicket(bloqueado);
   }).catch(function(e) {
     if (!cargaVigente()) return;
     document.getElementById('mt-folio').textContent = 'Error al cargar ticket';
@@ -8105,6 +8124,7 @@ function textoTicketParaEasyPos(tk) {
   txt += tk.razon_social + '\n';
   txt += 'RFC: ' + tk.rfc + '\n';
   txt += tk.direccion + '\n';
+  txt += avisoEstadoTicket(tk);
   txt += separador;
   txt += 'Folio: ' + tk.folio + '\n';
   txt += 'Fecha: ' + tk.fecha + '\n';
@@ -8115,6 +8135,7 @@ function textoTicketParaEasyPos(tk) {
     txt += formatoLineaProductoTicket(p) + '\n';
   }
   txt += separador;
+  txt += descuentoTextoTicket(tk);
   txt += 'Subtotal:  ' + tk.subtotal + '\n';
   txt += 'IVA:       ' + tk.iva + '\n';
   txt += 'TOTAL:     ' + tk.total + '\n';
@@ -8161,6 +8182,7 @@ function compartirWhatsApp() {
   var tk = _ultimoTicket;
   if (!tk) { toast('No hay ticket', true); return; }
   var txt = '*' + tk.razon_social + '*\n';
+  txt += avisoEstadoTicket(tk);
   txt += 'RFC: ' + tk.rfc + '\n';
   txt += '─────────────────\n';
   txt += 'Folio: ' + tk.folio + '\n';
@@ -8171,6 +8193,8 @@ function compartirWhatsApp() {
     txt += formatoLineaProductoTicket(p) + '\n';
   }
   txt += '─────────────────\n';
+  txt += descuentoTextoTicket(tk);
+  txt += 'Subtotal: ' + tk.subtotal + '\nIVA: ' + tk.iva + '\n';
   txt += '*TOTAL: ' + tk.total + '*\n';
   txt += 'Pago: ' + tk.metodo_pago + '\n';
   txt += '─────────────────\n';
@@ -11533,9 +11557,23 @@ function textoTicketTermico(valor) {
   return String(valor == null ? '' : valor).replace(/[\r\n]+/g, ' ').trim();
 }
 
-// El importe es el subtotal de la linea, no el precio de una unidad.
+function avisoEstadoTicket(tk) {
+  if (tk.estado === 'cancelada') return 'VENTA CANCELADA\n';
+  if (tk.estado === 'pendiente') return 'PAGO PENDIENTE\n';
+  return '';
+}
+
+function descuentoTextoTicket(tk) {
+  if (!tk.descuento || tk.descuento === '$0.00') return '';
+  var txt = tk.subtotal_antes_descuento ? 'Antes del desc. ' + tk.subtotal_antes_descuento + '\n' : '';
+  return txt + 'Descuento: -' + tk.descuento + '\n';
+}
+
+// El importe destacado ya incluye el descuento de la línea.
 function formatoLineaProductoTicket(producto) {
-  return fmtQty(producto.cantidad) + 'x  $' + fmt(producto.subtotal) + '  ' + textoTicketTermico(producto.nombre);
+  var linea = fmtQty(producto.cantidad) + 'x  $' + fmt(producto.subtotal) + '  ' + textoTicketTermico(producto.nombre);
+  if (Number(producto.descuento) > 0) linea += '\n  Desc. incluido $' + fmt(producto.descuento);
+  return linea;
 }
 
 function agregarFilaImpresion(lineas, etiqueta, valor) {
