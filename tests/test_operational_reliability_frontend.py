@@ -324,6 +324,26 @@ assert.ok(!request[0].includes('pagina='));
 """)
 
 
+def test_el_aviso_de_red_no_tapa_el_resultado_de_una_captura():
+    node(r"""
+const assert=require('node:assert/strict'), TOKEN='prueba';
+let _offline=false,_ventaEnProceso=false,_cafEnProceso=false,_pedidoEnProceso=false,
+    _ultimoAvisoServidor=0, avisos=0, actualizaciones=0;
+function esErrorTemporal(){return true;}
+function actualizarBannerOffline(){actualizaciones++;}
+function toast(){avisos++;}
+""" + function("marcarApiTemporalmenteNoDisponible") + r"""
+for(const estado of [[true,false,false],[false,true,false],[false,false,true]]) {
+  [_ventaEnProceso,_cafEnProceso,_pedidoEnProceso]=estado;
+  marcarApiTemporalmenteNoDisponible({status:502});
+  assert.equal(_offline,true);assert.equal(avisos,0);
+}
+assert.equal(actualizaciones,3);
+_pedidoEnProceso=false;
+marcarApiTemporalmenteNoDisponible({status:502});assert.equal(avisos,1);
+""")
+
+
 def test_dos_capturas_sin_conexion_solo_se_unifican_si_son_la_misma_venta():
     names = ["ordenarValorHuella", "normalizarIdentidadVentas", "ventaPendienteProtegidaPara",
              "claveVentaPendienteCompartida", "payloadVentaPendiente", "mismaVentaPendiente",
@@ -381,6 +401,7 @@ function cargarPOSProductos(){}function cerrarModal(){}function indicarCobroEnPr
     error={status,message:'rechazada'};await procesarVenta();
     assert.equal(colas.length,0);assert(!fields['mc-error'].hidden);
   }
+  assert.equal(avisos.length,0,'El aviso temporal taparía el error del formulario');
   error=null;falloPantalla=true;await procesarVenta();
   assert.equal(colas.length,0);assert(avisos.at(-1).includes('registrada'));
   falloPantalla=false;await procesarVenta();assert.equal(recargas,0);

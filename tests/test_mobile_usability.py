@@ -137,6 +137,19 @@ def test_sales_are_one_touch_first_module_with_four_clear_menus():
     assert ".pi{min-height:170px" in html
 
 
+def test_acciones_de_tableta_son_botones_con_nombre_y_area_tactil():
+    html = read_text("docs/index.html")
+    nav = segment_between(html, '<div class="nav-links">', '</nav>')
+    for identificador, texto in (("btn-update-app", "Actualizar app"), ("btn-notif", "Notificaciones"),
+                                 ("btn-logout", "Cerrar sesión")):
+        etiqueta = nav.split(f'id="{identificador}"', 1)
+        assert etiqueta[0].rsplit("<", 1)[-1].startswith('button type="button"')
+        assert f'aria-label="{texto}"' in etiqueta[1].split(">", 1)[0]
+    assert 'aria-controls="notif-panel" aria-expanded="false"' in nav
+    estilos = segment_between(html, ".nav-links>button{", "}")
+    assert "min-width:44px" in estilos and "min-height:44px" in estilos
+
+
 def test_products_offer_guided_codes_presentations_uber_price_and_packaging_catalog():
     html = read_text("docs/index.html")
 
