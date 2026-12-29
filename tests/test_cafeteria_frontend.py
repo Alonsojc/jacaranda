@@ -208,6 +208,15 @@ assert(!h.includes('Pago parcial'));assert(!h.includes('Editar fecha de entrega'
 """)
 
 
+def test_read_only_cafeteria_prevents_registering_and_opening_catalog_editor():
+    node(HARNESS + DELIVERY_HARNESS + DELIVERY
+         + section("function abrirNuevaCafeteriaCatalogo()", "function diasCreditoCapturados(") + r"""
+window._permisos.cafeteria='ver';
+abrirNuevaCafeteriaCatalogo();abrirEditarCafeteriaCatalogo();guardarCafeteriaCatalogo();
+registrarCafeteria();assert.equal(requests.length,0);assert.equal(fields['mcc-title'],undefined);
+""")
+
+
 def test_price_conflict_recalculates_only_on_request_and_preserves_delivery():
     node(HARNESS + DELIVERY_HARNESS + DELIVERY + r"""
 (async()=>{

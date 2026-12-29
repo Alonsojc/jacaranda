@@ -225,6 +225,7 @@ def test_cut_sends_visible_channels_and_requires_recount_after_concurrent_sale()
     functions = HTML[HTML.index("function calcularDiferencia()"):HTML.index("function reiniciarCajaSesion()")]
     js = MONEY + functions + r"""
 const assert=require('node:assert/strict'), fields={}, requests=[];
+const window={_permisos:{corte:'editar'}};
 const field=id=>fields[id]||={value:'',defaultValue:'',textContent:'',dataset:{},style:{},focus(){},scrollIntoView(){}};
 const document={getElementById:field};
 const totales={total_ventas:'75.25',total_ventas_efectivo:'25.25',total_ventas_transferencia:'50.00',
@@ -244,6 +245,8 @@ async function cargarCorte(){
 (async()=>{
   field('c-fecha').value=fecha;field('c-fondo').value='100.50';
   field('c-fondo-entregado').value='100.50';field('c-recibido-por').value='Caja';
+  window._permisos.corte='ver';field('c-real').value='125.75';
+  await realizarCorte();assert.equal(requests.length,0);window._permisos.corte='editar';
   for(const valor of ['125.751','-10','1e2','']){
     field('c-real').value=valor;await realizarCorte();assert.equal(requests.length,0);
   }
@@ -282,6 +285,35 @@ function api(){return new Promise((resolve,reject)=>requests.push({resolve,rejec
   first=cargarHistorialCortes();_versionSesion++;history.innerHTML='';
   requests[2].resolve([{id:3}]);await first;
   assert.equal(history.innerHTML,'');assert.deepEqual(_cortesCache,{});
+})();
+"""
+    result = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+def test_read_only_profiles_can_print_but_cannot_edit_or_open_unavailable_dash_links():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required")
+    actions = HTML[HTML.index("function botonesCorte("):HTML.index("function renderAccionesCorteActual(")]
+    dashboard = HTML[HTML.index("function irKpiDashboard("):HTML.index("function actualizarModoVentaUI(")]
+    js = actions + dashboard + r"""
+const assert=require('node:assert/strict'),_currentUser={},window={_permisos:{corte:'ver'}},visits=[];
+const document={getElementById:id=>({classList:{contains:()=>false}})};
+function actionBtn(label){return label+' ';}
+function puedeVerModuloUsuario(u,m){return window._permisos[m];}
+function go(p){visits.push(p);return Promise.resolve(true);}
+function fechaHoyISO(){return '2026-10-10';}
+const closed={id:11,estado:'cerrado'};
+(async()=>{
+  assert.equal(botonesCorte(closed),'Imprimir ');
+  await irKpiDashboard('ticket-promedio');assert.deepEqual(visits,[]);
+  await irKpiDashboard('tickets-hoy');assert.deepEqual(visits,['corte']);
+  window._permisos={inv:'editar'};
+  await irKpiDashboard('ventas-hoy');assert.deepEqual(visits,['corte']);
+  window._permisos.corte='editar';
+  assert.equal(botonesCorte(closed),'Imprimir Editar Reabrir Cancelar ');
+  assert.equal(botonesCorte({...closed,estado:'cancelado'}),'Imprimir ');
 })();
 """
     result = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=10)

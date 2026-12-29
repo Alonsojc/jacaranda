@@ -52,6 +52,7 @@ nav{background:rgba(255,255,255,.95);backdrop-filter:blur(10px);border-bottom:1p
 .khero{background:#fff;border-radius:14px;padding:1.1rem 1rem .7rem;border:1px solid var(--brd);box-shadow:0 1px 3px rgba(0,0,0,.04);position:relative;overflow:hidden;display:flex;flex-direction:column;min-height:128px;transition:box-shadow .2s,transform .2s}
 .khero:hover{box-shadow:0 6px 18px rgba(196,152,138,.15);transform:translateY(-1px)}
 .khero.nav-card{cursor:pointer}
+.khero[aria-disabled="true"]{cursor:default}
 .khero.nav-card:focus{outline:none;box-shadow:0 0 0 3px rgba(196,152,138,.22),0 6px 18px rgba(196,152,138,.15)}
 .khero::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#c4988a,#d4a99c);border-radius:14px 14px 0 0}
 .khero.g::before{background:linear-gradient(90deg,#10b981,#34d399)}
@@ -337,6 +338,8 @@ h2{font-family:'DM Serif Display',serif;font-size:1.4rem;color:var(--dk);margin-
 [data-feature-disabled]{display:none!important}
 .caf-catalog-picker{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:.4rem;align-items:center}
 .caf-catalog-picker select{min-height:44px}
+.caf-catalog-picker.solo-consulta{grid-template-columns:minmax(0,1fr)}
+.caf-catalog-picker.solo-consulta button,#btn-corte[hidden],#c-historial-ventas[hidden]{display:none}
 .catalog-icon-btn{width:44px;height:44px;border:1px solid var(--brd);border-radius:8px;background:#fff;color:var(--v);font-size:1.1rem;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .15s,border-color .15s,transform .1s}
 .catalog-icon-btn:hover{background:#faf3f0;border-color:var(--v)}
 .catalog-icon-btn:active{transform:scale(.97)}
@@ -1581,6 +1584,7 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 <div class="row r2">
 <div class="card" style="min-width:0;overflow:hidden">
 <h3>Cuadre de caja</h3>
+<p id="c-solo-lectura" class="report-status" hidden>Solo consulta. Puedes calcular, imprimir o exportar el corte sin guardar cambios.</p>
 <div id="c-aviso-cambios" role="alert" tabindex="-1" hidden style="background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:8px;padding:.6rem;margin-bottom:.6rem;line-height:1.4;scroll-margin-top:85px"></div>
 <div id="c-cerrado-msg" style="display:none;background:#ecfdf5;border:1px solid #bbf7d0;color:#166534;border-radius:8px;padding:.45rem .6rem;margin-bottom:.6rem;font-size:.8rem;font-weight:600"></div>
 <div id="c-corte-acciones" class="corte-actions" style="display:none;margin:-.1rem 0 .7rem"></div>
@@ -1623,7 +1627,7 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 </div>
 
 <!-- Historial de ventas -->
-<div class="card" style="margin-bottom:1rem">
+<div class="card" id="c-historial-ventas" style="margin-bottom:1rem">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem;flex-wrap:wrap;gap:.4rem">
 <h3 style="margin:0">Historial de ventas</h3>
 <button class="limpiar" style="padding:.3rem .7rem;font-size:.78rem;margin:0" onclick="exportarHistVentasCSV()">&#128229; Exportar CSV</button>
@@ -4022,6 +4026,17 @@ function moduloFallbackActivo(u) {
 
 function actualizarVisibilidadModulos() {
   var permisos = window._permisos || {};
+  document.getElementById('btn-corte').hidden = permisos.corte !== 'editar';
+  document.getElementById('c-solo-lectura').hidden = permisos.corte !== 'ver';
+  document.getElementById('c-historial-ventas').hidden = !permisos.pos;
+  document.querySelector('.caf-catalog-picker').classList.toggle('solo-consulta', permisos.cafeteria !== 'editar');
+  ['d-ventas','d-tickets','d-ticket-prom'].forEach(function(id) {
+    var tarjeta = document.getElementById(id).closest('.khero');
+    var disponible = !!permisos[id === 'd-ticket-prom' ? 'rep' : 'corte'];
+    tarjeta.classList.toggle('nav-card', disponible);
+    tarjeta.setAttribute('aria-disabled', disponible ? 'false' : 'true');
+    tarjeta.tabIndex = disponible ? 0 : -1;
+  });
   document.getElementById('ped-nuevo').hidden = permisos.ped !== 'editar';
   document.getElementById('pos-cobrar').hidden = permisos.pos !== 'editar';
   document.getElementById('eg-importar-btn').hidden = permisos.egresos !== 'editar';
@@ -5332,6 +5347,8 @@ function activarConTeclado(e, fn) {
 }
 
 function irKpiDashboard(tipo) {
+  var destino = tipo === 'ticket-promedio' ? 'rep' : 'corte';
+  if (!puedeVerModuloUsuario(_currentUser, destino)) return;
   var hoy = fechaHoyISO();
   if (tipo === 'ventas-hoy' || tipo === 'tickets-hoy') {
     document.getElementById('c-fecha').value = hoy;
@@ -8538,6 +8555,7 @@ function seleccionarCafeteriaCatalogo(anterior) {
 }
 
 function abrirNuevaCafeteriaCatalogo() {
+  if ((window._permisos || {}).cafeteria !== 'editar') return;
   document.getElementById('mcc-title').textContent = 'Nueva cafetería';
   document.getElementById('mcc-id').value = '';
   document.getElementById('mcc-nombre').value = '';
@@ -8549,6 +8567,7 @@ function abrirNuevaCafeteriaCatalogo() {
 }
 
 function abrirEditarCafeteriaCatalogo() {
+  if ((window._permisos || {}).cafeteria !== 'editar') return;
   var select = document.getElementById('caf-cliente-id');
   var cliente = cafeteriaCatalogoPorId(select && select.value);
   if (!cliente) { toast('Selecciona una cafetería', true); return; }
@@ -8563,7 +8582,7 @@ function abrirEditarCafeteriaCatalogo() {
 }
 
 function guardarCafeteriaCatalogo() {
-  if (_cafClienteGuardando) return;
+  if (_cafClienteGuardando || (window._permisos || {}).cafeteria !== 'editar') return;
   var id = parseInt(document.getElementById('mcc-id').value, 10) || null;
   var nombre = (document.getElementById('mcc-nombre').value || '').trim();
   var dias = diasCreditoCapturados('mcc-dias');
@@ -13617,7 +13636,9 @@ function cargarCorte() {
       var met = etiquetaPagoVenta(v);
       var estado = v.estado === 'cancelada' ? ' <span class="badge bout">Cancelada</span>' : '';
       var hora = v.fecha ? formatearInstanteOperacion(v.fecha, {hour:'2-digit',minute:'2-digit'}) : '';
-      h += '<div class="srow" style="cursor:pointer" onclick="verTicket(' + v.id + ',' + (v.estado==='cancelada') + ')">';
+      h += (window._permisos || {}).pos
+        ? '<div class="srow" style="cursor:pointer" onclick="verTicket(' + v.id + ',' + (v.estado==='cancelada') + ')">'
+        : '<div class="srow">';
       h += '<span class="corte-venta-detalle"><span>' + escHtml(v.folio) + ' &bull; ' + hora + ' &bull; ' + escHtml(met) + estado + '</span>';
       var ref = referenciaPagoVenta(v);
       h += '<br><small style="color:var(--mut);font-size:.75rem;line-height:1.25">' + escHtml(resumenProductosVenta(v)) + '</small>';
@@ -13720,7 +13741,7 @@ function mostrarResumenCorte(fecha, r) {
       acciones.innerHTML = '';
       acciones.style.display = 'none';
     }
-    btn.disabled = _corteGuardando || !esHoy || !Number.isInteger(r.siguiente_turno) || r.entrega_efectivo_disponible !== true || Number(r.cobros_pendientes) > 0;
+    btn.disabled = (window._permisos || {}).corte !== 'editar' || _corteGuardando || !esHoy || !Number.isInteger(r.siguiente_turno) || r.entrega_efectivo_disponible !== true || Number(r.cobros_pendientes) > 0;
     btn.style.opacity = esHoy ? '1' : '.55';
     btn.textContent = esHoy ? 'Registrar corte · Turno ' + siguiente : 'Solo lectura: selecciona Hoy';
     if (esHoy && r.entrega_efectivo_disponible !== true) {
@@ -14390,7 +14411,7 @@ function csvCorte(corte) {
 
 function realizarCorte() {
   var boton = document.getElementById('btn-corte');
-  if (boton.disabled || _corteGuardando) return;
+  if (boton.disabled || _corteGuardando || (window._permisos || {}).corte !== 'editar') return;
   var resumen = _resumenCorteVista, version = _versionSesion;
   if (!_corteVistaLista || !resumen || resumen.fecha !== fechaHoyISO()
       || resumen.fecha !== document.getElementById('c-fecha').value || !Number.isInteger(resumen.siguiente_turno)) {
@@ -14819,7 +14840,7 @@ function etiquetaEstadoCorte(corte) {
 
 function botonesCorte(corte) {
   var h = actionBtn('Imprimir', '&#128424;', 'imprimirCorteEasyPos(' + corte.id + ')');
-  if (corte.estado === 'cerrado') {
+  if (corte.estado === 'cerrado' && (window._permisos || {}).corte === 'editar') {
     h += actionBtn('Editar', '&#9998;', 'abrirEditarCorte(' + corte.id + ')');
     h += actionBtn('Reabrir', '&#8635;', 'reabrirCorte(' + corte.id + ')');
     h += actionBtn('Cancelar', '&#10005;', 'cancelarCorte(' + corte.id + ')', 'danger');
@@ -14871,6 +14892,7 @@ function corteParaAccion(id) {
 }
 
 function abrirEditarCorte(id) {
+  if ((window._permisos || {}).corte !== 'editar') return;
   var corte = corteParaAccion(id);
   if (!corte) { toast('No se encontró el corte', true); return; }
   document.getElementById('mce-id').value = corte.id;
@@ -14885,6 +14907,7 @@ function abrirEditarCorte(id) {
 }
 
 function guardarEdicionCorte() {
+  if ((window._permisos || {}).corte !== 'editar') return;
   var version = _versionSesion;
   var id = document.getElementById('mce-id').value;
   var fondo = importeCorte('mce-fondo');
@@ -14917,6 +14940,7 @@ function guardarEdicionCorte() {
 }
 
 async function cambiarEstadoCorte(id, accion) {
+  if ((window._permisos || {}).corte !== 'editar') return;
   var version = _versionSesion;
   var etiqueta = accion === 'reabrir' ? 'Reabrir corte' : 'Cancelar corte';
   var detalle = accion === 'reabrir'
