@@ -38,11 +38,11 @@ class PagoVentaCreate(BaseModel):
     metodo_pago: MetodoPago
     terminal: TerminalPago | None = None
     monto: Decimal = Field(..., gt=0, max_digits=14, decimal_places=2)
-    referencia: str | None = None
+    referencia: str | None = Field(default=None, max_length=100)
 
 
 class VentaCreate(BaseModel):
-    idempotency_key: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80, pattern=r"\S")
     canal: CanalVenta = "mostrador"
     fecha_cobro_local: datetime | None = None
     total_esperado: Decimal | None = Field(default=None, ge=0, decimal_places=2)

@@ -59,6 +59,7 @@ class CafeteriaVenta(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     folio: Mapped[str] = mapped_column(String(30), unique=True, index=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(80), unique=True, index=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
 
     cafeteria_nombre: Mapped[str] = mapped_column(String(200), index=True)
     cafeteria_id: Mapped[int | None] = mapped_column(ForeignKey("cafeteria_clientes.id"), index=True)

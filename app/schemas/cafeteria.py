@@ -34,7 +34,7 @@ class DetalleCafeteriaCreate(BaseModel):
 
 
 class CafeteriaVentaCreate(BaseModel):
-    idempotency_key: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80, pattern=r"\S")
     cafeteria_id: int | None = Field(default=None, gt=0)
     cafeteria_nombre: str = Field(..., min_length=1, max_length=200)
     contacto_nombre: str | None = Field(default=None, max_length=150)
@@ -66,7 +66,7 @@ class CafeteriaVentaCreate(BaseModel):
 
 
 class PagoCafeteriaCreate(BaseModel):
-    idempotency_key: str | None = Field(default=None, min_length=1, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80, pattern=r"\S")
     monto: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
     fecha_pago: date | None = None
     metodo_pago: MetodoPago = MetodoPago.TRANSFERENCIA

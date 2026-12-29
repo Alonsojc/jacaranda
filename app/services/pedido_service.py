@@ -1,5 +1,6 @@
 """Servicio de gestión de pedidos."""
 
+from collections import Counter
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from sqlalchemy.orm import Session, selectinload
@@ -14,6 +15,7 @@ from app.models.pedido import Pedido, DetallePedido, EstadoPedido, OrigenPedido
 from app.schemas.pedido import PedidoCreate, PedidoUpdate
 from app.services.auditoria_service import registrar_evento
 from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
+from app.services.reintentos_service import ReintentoDistinto, huella_solicitud
 
 
 # Las anulaciones pasan por cancelar_pedido, con autorización y motivo.
@@ -107,14 +109,41 @@ def _validar_stock_reservado(db: Session, data: PedidoCreate) -> None:
             raise ValueError(f"Producto {min(faltantes)} no encontrado o inactivo")
 
 
-def crear_pedido(db: Session, data: PedidoCreate) -> tuple[Pedido, bool]:
+def _mismo_pedido_anterior(pedido: Pedido, data: PedidoCreate) -> bool:
+    def partidas(detalles):
+        return Counter((d.producto_id, d.descripcion, d.cantidad, d.precio_unitario, d.notas) for d in detalles)
+
+    return (
+        pedido.cliente_nombre == data.cliente_nombre
+        and pedido.cliente_id == data.cliente_id
+        and pedido.cliente_telefono == data.cliente_telefono
+        and pedido.fecha_entrega == data.fecha_entrega
+        and pedido.hora_entrega == data.hora_entrega
+        and pedido.lugar_entrega == data.lugar_entrega
+        and pedido.anticipo == data.anticipo
+        and pedido.notas == data.notas and pedido.notas_internas == data.notas_internas
+        and pedido.origen.value == (data.origen or OrigenPedido.WHATSAPP.value)
+        and partidas(pedido.detalles) == partidas(data.detalles)
+    )
+
+
+def crear_pedido(db: Session, data: PedidoCreate, usuario_id: int | None = None) -> tuple[Pedido, bool]:
     """El indicador de alta y el pedido provienen de la misma transacción."""
     total = sum(d.precio_unitario * d.cantidad for d in data.detalles)
+    huella = huella_solicitud(data, usuario_id=usuario_id)
     for _attempt in range(3):
         folio = _generar_folio_pedido(db)
         if data.idempotency_key:
             existente = db.query(Pedido).filter(Pedido.idempotency_key == data.idempotency_key).first()
             if existente:
+                coincide = existente.request_fingerprint == huella
+                if existente.request_fingerprint is None:
+                    coincide = _mismo_pedido_anterior(existente, data)
+                if not coincide or existente.estado == EstadoPedido.CANCELADO:
+                    raise ReintentoDistinto(
+                        "El intento anterior ya tiene un pedido. Revisa la bandeja antes de continuar. "
+                        "No vuelvas a registrar el pedido."
+                    )
                 return existente, False
         _validar_capacidad_diaria(db, data.fecha_entrega)
         _validar_stock_reservado(db, data)
@@ -122,6 +151,7 @@ def crear_pedido(db: Session, data: PedidoCreate) -> tuple[Pedido, bool]:
         pedido = Pedido(
             folio=folio,
             idempotency_key=data.idempotency_key,
+            request_fingerprint=huella,
             cliente_nombre=data.cliente_nombre,
             cliente_telefono=data.cliente_telefono,
             cliente_id=data.cliente_id,

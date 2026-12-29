@@ -58,6 +58,7 @@ class Venta(Base):
     idempotency_key: Mapped[str | None] = mapped_column(
         String(80), unique=True, index=True
     )
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
     canal: Mapped[str] = mapped_column(String(20), default="mostrador", index=True)
 
     # Relaciones
