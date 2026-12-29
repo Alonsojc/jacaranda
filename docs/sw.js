@@ -1,15 +1,15 @@
 // Jacaranda Service Worker — Offline support
-const CACHE_NAME = 'jacaranda-v142';
+const CACHE_NAME = 'jacaranda-v143';
 const SHELL_WAIT_MS = 1800;
 const STATIC_FETCH_TIMEOUT_MS = 12000;
 const STATIC_ASSETS = [
   './',
   './index.html',
   './favicon.svg',
-  './js/jacaranda-core.js?v=jacaranda-v142',
-  './js/egresos-import.js?v=jacaranda-v142',
-  './js/asistencia.js?v=jacaranda-v142',
-  './css/asistencia.css?v=jacaranda-v142',
+  './js/jacaranda-core.js?v=jacaranda-v143',
+  './js/egresos-import.js?v=jacaranda-v143',
+  './js/asistencia.js?v=jacaranda-v143',
+  './css/asistencia.css?v=jacaranda-v143',
   './icons/lucide/download.svg',
   './icons/lucide/refresh-cw.svg',
   './icons/lucide/chevron-left.svg',

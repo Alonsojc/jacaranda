@@ -322,3 +322,40 @@ exportarHistVentasCSV();
 assert.equal(request[0],'/api/v1/punto-de-venta/ventas/historial/csv'+_histVentasConsulta);
 assert.ok(!request[0].includes('pagina='));
 """)
+
+
+def test_un_rechazo_o_un_error_de_pantalla_no_genera_una_venta_pendiente():
+    node(r"""
+const assert=require('node:assert/strict'),fields={},colas=[],avisos=[];
+const document={getElementById:id=>fields[id]||={value:'',style:{}}};
+const window={_permisos:{pos:'editar'}},TOKEN='prueba',_versionSesion=1,_offline=true;
+let _ventaEnProceso=false,_ventaIdempotencyKey=null,_ventaHoraCobro=null,_posCanal='mostrador',
+  _posFacturaIvaActiva=false,_canjearRecompensaLealtad=false,_splitMode=false,cart=[{id:1,q:1,p:25}],pm='ef',
+  error=null,recargas=0,falloPantalla=false;
+function _cartTotal(){return 25;}
+function calcularCobro(){return {recibido:25};}
+function api(){return error?Promise.reject(error):Promise.resolve({id:10,folio:'T-10'});}
+function agregarVentaPendienteCompartida(body){colas.push(body);return Promise.resolve(colas.length);}
+function mostrarTicket(){if(falloPantalla) throw new TypeError('error visual');}
+function cargarClientesPOS(){recargas++;}
+function toast(text){avisos.push(text);}
+function nuevaClaveIdempotencia(){return 'misma-clave';}
+function sesionColasVigente(){return true;}
+function savePosDraft(){}function limpiar(){}function actualizarBannerOffline(){}
+function cargarPOSProductos(){}function cerrarModal(){}function indicarCobroEnProceso(){}
+""" + function("errorCobro") + function("procesarVenta") + r"""
+(async()=>{
+  for(const status of [400,403,409,422,429,500,502,503,504]) {
+    error={status,message:'rechazada'};await procesarVenta();
+    assert.equal(colas.length,0);assert(!fields['mc-error'].hidden);
+  }
+  error=null;falloPantalla=true;await procesarVenta();
+  assert.equal(colas.length,0);assert(avisos.at(-1).includes('registrada'));
+  falloPantalla=false;await procesarVenta();assert.equal(recargas,0);
+  fields['pos-cliente'].value='21';await procesarVenta();assert.equal(recargas,1);
+  error={status:0};await procesarVenta();assert.equal(colas.length,1);
+  assert.equal(colas[0].idempotency_key,'misma-clave');assert.equal(colas[0].total_esperado,25);
+  error={status:504,code:'TIMEOUT'};await procesarVenta();assert.equal(colas.length,2);
+  pm='clip';await procesarVenta();assert.equal(colas.length,2);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""")
