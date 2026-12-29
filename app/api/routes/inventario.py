@@ -19,7 +19,7 @@ from app.schemas.inventario import (
     ProductoCreate, ProductoUpdate, ProductoResponse,
     MovimientoCreate, MovimientoResponse,
     CompraProductosCreate, CompraProductosResponse,
-    LoteCreate, LoteResponse, ExistenciasTablero,
+    LoteCreate, LoteResponse, ExistenciasTablero, ConteoProducto,
 )
 from app.services import inventario_service as svc
 
@@ -772,70 +772,18 @@ async def subir_imagenes_masivo(
 
 @router.post("/conteo-nocturno")
 def conteo_nocturno(
-    conteos: list[dict],
+    conteos: list[ConteoProducto],
     db: Session = Depends(get_db),
     user: Usuario = Depends(require_permission("inv", "editar")),
 ):
-    """Registrar conteo nocturno de productos."""
-    from app.models.conteo_inventario import ConteoInventario
-    from app.models.inventario import Producto, TipoMovimiento
-    from decimal import Decimal
-
-    hoy = operation_today()
-    resultados = []
-    for c in conteos:
-        producto = db.query(Producto).filter(
-            Producto.id == c["producto_id"]
-        ).with_for_update().first()
-        if not producto:
-            continue
-        contada = int(c.get("cantidad_contada", 0))
-        if contada < 0:
-            raise HTTPException(status_code=400, detail="El conteo no puede ser negativo")
-        esperada = int(float(producto.stock_actual))
-        diferencia = contada - esperada
-
-        conteo = ConteoInventario(
-            fecha=hoy,
-            producto_id=producto.id,
-            cantidad_contada=contada,
-            cantidad_esperada=esperada,
-            cantidad_inicio_dia=0,
-            cantidad_producida=0,
-            cantidad_vendida=0,
-            diferencia=diferencia,
-            usuario_id=user.id,
-            notas=c.get("notas"),
-        )
-        db.add(conteo)
-
-        if diferencia:
-            tipo = (
-                TipoMovimiento.ENTRADA_AJUSTE
-                if diferencia > 0
-                else TipoMovimiento.SALIDA_AJUSTE
-            )
-            mov = MovimientoCreate(
-                producto_id=producto.id,
-                tipo=tipo,
-                cantidad=abs(Decimal(str(diferencia))),
-                referencia="Conteo nocturno",
-                notas=c.get("notas"),
-            )
-            try:
-                svc.registrar_movimiento(db, mov, user.id, commit=False)
-            except ValueError as e:
-                raise HTTPException(status_code=400, detail=str(e))
-
-        resultados.append({
-            "producto": producto.nombre,
-            "esperado": esperada,
-            "contado": contada,
-            "diferencia": diferencia,
-        })
-
-    db.commit()
-    return {"mensaje": f"Conteo guardado: {len(resultados)} productos", "resultados": resultados}
+    try:
+        return svc.registrar_conteo(db, conteos, user.id)
+    except svc.ConteoDesactualizado as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # --- OCR de tickets ---

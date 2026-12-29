@@ -171,3 +171,63 @@ def test_alertas_comparan_instantes_sin_perder_el_huso_de_postgres(sesiones):
         db.flush()
         pendientes = alertas_consolidadas(db)["pedidos_pendientes"]
         assert {p["cliente"]: p["severidad"] for p in pendientes} == {"5": "media", "125": "alta"}
+
+
+@pytest.mark.parametrize("modelo", [Producto, Ingrediente])
+def test_dos_movimientos_con_stock_precargado_conservan_ambas_salidas(sesiones, modelo):
+    from app.models.inventario import TipoMovimiento
+    from app.schemas.inventario import MovimientoCreate
+    from app.services.inventario_service import registrar_movimiento
+
+    def mover(barrera, _):
+        with sesiones() as db:
+            anterior = db.get(modelo, 1)
+            assert anterior.stock_actual == 100
+            barrera.wait()
+            destino = {"producto_id": 1} if modelo is Producto else {"ingrediente_id": 1}
+            return registrar_movimiento(db, MovimientoCreate(
+                tipo=TipoMovimiento.SALIDA_MERMA, cantidad=2, **destino,
+            ), usuario_id=1).id
+
+    assert len(set(simultaneas(mover))) == 2
+    with sesiones() as db:
+        assert db.get(modelo, 1).stock_actual == 96
+        assert db.query(MovimientoInventario).count() == 2
+        assert db.query(LogAuditoria).filter_by(entidad="movimiento_inventario").count() == 2
+
+
+def test_iniciar_y_completar_una_orden_en_dos_sesiones_solo_afecta_un_lote(sesiones):
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    from app.models.receta import OrdenProduccion, Receta, RecetaIngrediente
+    from app.services import receta_service
+
+    with sesiones.begin() as db:
+        receta = Receta(producto_id=1, nombre="Horneado", rendimiento=10)
+        receta.ingredientes = [RecetaIngrediente(ingrediente_id=1, cantidad=2)]
+        orden = OrdenProduccion(receta=receta, cantidad_lotes=1, fecha_programada=datetime.now(timezone.utc))
+        db.add(orden)
+        db.flush()
+        orden_id = orden.id
+
+    for paso in ("inicio", "fin"):
+        def registrar(barrera, _):
+            with sesiones() as db:
+                anterior = db.get(OrdenProduccion, orden_id)
+                barrera.wait()
+                try:
+                    if paso == "inicio":
+                        receta_service.iniciar_produccion(db, anterior.id)
+                    else:
+                        receta_service.completar_produccion(db, anterior.id, Decimal("10"), Decimal("1"))
+                except ValueError as exc:
+                    assert "Solo se pueden" in str(exc)
+                    return False
+                return True
+
+        assert sorted(simultaneas(registrar)) == [False, True]
+    with sesiones() as db:
+        assert db.get(Ingrediente, 1).stock_actual == 98
+        assert db.get(Producto, 1).stock_actual == 109
+        assert db.query(MovimientoInventario).count() == 3

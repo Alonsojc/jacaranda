@@ -22,7 +22,7 @@ from app.models.inventario import (
 from app.schemas.inventario import (
     IngredienteCreate, IngredienteUpdate, ProductoCreate, ProductoUpdate,
     MovimientoCreate, LoteCreate, CategoriaCreate, ProveedorCreate,
-    CompraProductosCreate, EmpaqueCreate, FamiliaProductoCreate, FamiliaProductoUpdate,
+    CompraProductosCreate, ConteoProducto, EmpaqueCreate, FamiliaProductoCreate, FamiliaProductoUpdate,
 )
 
 
@@ -753,11 +753,11 @@ def registrar_movimiento(
         raise ValueError("Debe especificar exactamente un ingrediente o producto")
 
     if data.ingrediente_id is not None:
-        destino = db.query(Ingrediente).filter(Ingrediente.id == data.ingrediente_id).with_for_update().first()
+        destino = db.query(Ingrediente).filter(Ingrediente.id == data.ingrediente_id).populate_existing().with_for_update().first()
         if not destino:
             raise ValueError("Ingrediente no encontrado")
     else:
-        destino = db.query(Producto).filter(Producto.id == data.producto_id).with_for_update().first()
+        destino = db.query(Producto).filter(Producto.id == data.producto_id).populate_existing().with_for_update().first()
         if not destino:
             raise ValueError("Producto no encontrado")
 
@@ -778,6 +778,8 @@ def _aplicar_movimiento(
     """Aplica una partida al destino ya bloqueado por la transacción."""
     es_entrada = data.tipo.value.startswith("entrada")
     nuevo_stock = destino.stock_actual + (data.cantidad if es_entrada else -data.cantidad)
+    if data.cantidad >= 100_000_000 or abs(nuevo_stock) >= 100_000_000:
+        raise ValueError("La cantidad supera la capacidad del inventario")
     if nuevo_stock < 0 and not permitir_stock_negativo:
         tipo = "ingrediente" if isinstance(destino, Ingrediente) else "producto"
         raise ValueError(f"Stock insuficiente de {tipo}")
@@ -905,6 +907,58 @@ def registrar_movimientos_venta(
         if empaque:
             movimientos.append(_aplicar_movimiento(cajas[empaque.ingrediente_id], empaque, usuario_id, permitir))
     _guardar_movimientos(db, movimientos, usuario_id)
+
+
+class ConteoDesactualizado(ValueError):
+    pass
+
+
+def registrar_conteo(db: Session, conteos: list[ConteoProducto], usuario_id: int) -> dict:
+    """Comparar todos los saldos bloqueados antes de registrar el primer ajuste."""
+    from app.models.conteo_inventario import ConteoInventario
+
+    ids = {c.producto_id for c in conteos}
+    if not ids or len(ids) != len(conteos):
+        raise ValueError("Incluye cada producto una sola vez en el conteo")
+    productos = bloquear_productos(db, ids)
+    if len(productos) != len(ids) or any(not p.activo for p in productos.values()):
+        raise ValueError("El catálogo cambió. Vuelve a cargar los productos antes de contar")
+    for c in conteos:
+        producto = productos[c.producto_id]
+        if producto.stock_actual != producto.stock_actual.to_integral_value():
+            raise ValueError(f"Revisa el stock fraccionario de {producto.nombre} en Inventario")
+        if c.cantidad_esperada is not None and c.cantidad_esperada != producto.stock_actual:
+            raise ConteoDesactualizado(
+                f"Cambió la existencia de {producto.nombre} de {c.cantidad_esperada} "
+                f"a {int(producto.stock_actual)}. Revisa el conteo. No se guardaron cambios."
+            )
+
+    hoy = operation_today()
+    movimientos = []
+    resultados = []
+    for c in conteos:
+        producto = productos[c.producto_id]
+        esperada = int(producto.stock_actual)
+        diferencia = c.cantidad_contada - esperada
+        db.add(ConteoInventario(
+            fecha=hoy, producto_id=producto.id, cantidad_contada=c.cantidad_contada,
+            cantidad_esperada=esperada, diferencia=diferencia, usuario_id=usuario_id, notas=c.notas,
+        ))
+        if diferencia:
+            ajuste = MovimientoCreate(
+                producto_id=producto.id, cantidad=abs(diferencia),
+                tipo=TipoMovimiento.ENTRADA_AJUSTE if diferencia > 0 else TipoMovimiento.SALIDA_AJUSTE,
+                referencia="Conteo nocturno", notas=c.notas,
+            )
+            movimientos.append(_aplicar_movimiento(producto, ajuste, usuario_id, permitir_stock_negativo=False))
+        resultados.append({
+            "producto": producto.nombre, "esperado": esperada,
+            "contado": c.cantidad_contada, "diferencia": diferencia,
+        })
+
+    _guardar_movimientos(db, movimientos, usuario_id)
+    db.commit()
+    return {"mensaje": f"Conteo guardado: {len(resultados)} productos", "resultados": resultados}
 
 
 def registrar_compra_productos(

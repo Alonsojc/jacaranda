@@ -267,6 +267,13 @@ class ProductoResponse(ProductoCatalogo):
 
 # --- Movimientos de inventario ---
 
+class ConteoProducto(BaseModel):
+    producto_id: int = Field(gt=0, le=2_147_483_647, strict=True)
+    cantidad_contada: int = Field(ge=0, lt=100_000_000, strict=True)
+    cantidad_esperada: int | None = Field(default=None, gt=-100_000_000, lt=100_000_000, strict=True)
+    notas: str | None = None
+
+
 class MovimientoCreate(BaseModel):
     tipo: TipoMovimiento
     ingrediente_id: int | None = None

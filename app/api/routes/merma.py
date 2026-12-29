@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -22,10 +22,10 @@ class MermaCreate(BaseModel):
     producto_id: int | None = None
     ingrediente_id: int | None = None
     tipo: str
-    cantidad: Decimal
-    unidad_medida: str | None = None
-    costo_unitario: Decimal = Decimal("0")
-    costo_total: Decimal = Decimal("0")
+    cantidad: Decimal = Field(max_digits=12, decimal_places=4)
+    unidad_medida: str | None = Field(default=None, max_length=20)
+    costo_unitario: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=4)
+    costo_total: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
     motivo: str | None = None
     lote_id: int | None = None
     fecha_merma: date | None = None
