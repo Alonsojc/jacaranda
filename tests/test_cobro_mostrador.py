@@ -93,6 +93,7 @@ def test_cobro_en_lote_conserva_partidas_empaques_y_bitacora(db, admin_user, can
         assert datos["referencia"] == mov.referencia == f"Venta {respuesta.folio}"
         assert datos["notas"] == mov.notas
     assert len(consultas) <= 7
+    assert all(".imagen " not in sql and ".imagen," not in sql for sql in consultas)
     venta_service.cancelar_venta(db, respuesta.id, usuario_id, motivo="Prueba controlada")
     assert db.get(Ingrediente, caja_id).stock_actual == 200
     assert all(db.get(Producto, pid).stock_actual == 10 for pid in ids)
@@ -172,3 +173,15 @@ def test_devolucion_conserva_el_empaque_del_dia_de_la_venta(db, admin_user, cafe
     assert db.get(Ingrediente, caja_id).stock_actual == 200
     assert nueva.stock_actual == 80
     assert db.query(MovimientoInventario).count() == (4 if usaba_empaque else 2)
+
+
+@pytest.mark.parametrize("cantidad", ["Infinity", "NaN", "1000000", "1e16", "-1", "1.25"])
+def test_cantidad_fuera_de_los_limites_del_detalle_se_rechaza_antes_de_cobrar(cantidad):
+    from pydantic import ValidationError
+
+    from app.schemas.cafeteria import DetalleCafeteriaCreate
+    from app.schemas.venta import DetalleVentaCreate
+
+    for modelo in (DetalleVentaCreate, DetalleCafeteriaCreate):
+        with pytest.raises(ValidationError):
+            modelo(producto_id=1, cantidad=cantidad)

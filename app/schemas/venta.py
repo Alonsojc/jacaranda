@@ -16,8 +16,10 @@ def _cantidad_entera(v) -> int:
         cantidad = Decimal(str(v))
     except Exception as exc:
         raise ValueError("La cantidad debe ser un entero") from exc
-    if cantidad != cantidad.to_integral_value():
+    if not cantidad.is_finite() or cantidad != cantidad.to_integral_value():
         raise ValueError("La cantidad debe ser un entero")
+    if not 0 < cantidad < 1_000_000:
+        raise ValueError("La cantidad debe estar entre 1 y 999999 piezas")
     return int(cantidad)
 
 

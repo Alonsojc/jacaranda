@@ -288,7 +288,7 @@ def cancelar_pedido(
     motivo_limpio = (motivo or "").strip()
     if len(motivo_limpio) < 5:
         raise ValueError("El motivo de cancelación es obligatorio")
-    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).with_for_update().first()
+    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).populate_existing().with_for_update().first()
     if not pedido:
         raise ValueError("Pedido no encontrado")
     if pedido.estado == EstadoPedido.CANCELADO:
@@ -323,7 +323,7 @@ def marcar_pago_manual(
     usuario_id: int | None = None,
     motivo: str | None = None,
 ) -> Pedido:
-    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).with_for_update().first()
+    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).populate_existing().with_for_update().first()
     if not pedido:
         raise ValueError("Pedido no encontrado")
     if pedido.estado == EstadoPedido.CANCELADO:

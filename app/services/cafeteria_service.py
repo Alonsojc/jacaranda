@@ -17,6 +17,7 @@ from app.models.cafeteria import (
     EstadoCuentaCafeteria,
     PagoCafeteriaVenta,
 )
+from app.models.inventario import Producto
 from app.schemas.cafeteria import (
     CafeteriaClienteCreate,
     CafeteriaClienteUpdate,
@@ -258,7 +259,7 @@ def _cargar_venta(db: Session, venta_id: int) -> CafeteriaVenta | None:
     return (
         db.query(CafeteriaVenta)
         .options(
-            joinedload(CafeteriaVenta.detalles).joinedload(DetalleCafeteriaVenta.producto),
+            joinedload(CafeteriaVenta.detalles).joinedload(DetalleCafeteriaVenta.producto).load_only(Producto.nombre),
             joinedload(CafeteriaVenta.pagos),
         )
         .filter(CafeteriaVenta.id == venta_id)
@@ -457,7 +458,7 @@ def listar_ventas(
     query = (
         _consulta_ventas(db, cafeteria_id, cafeteria_nombre, pendientes)
         .options(
-            selectinload(CafeteriaVenta.detalles).joinedload(DetalleCafeteriaVenta.producto),
+            selectinload(CafeteriaVenta.detalles).joinedload(DetalleCafeteriaVenta.producto).load_only(Producto.nombre),
             selectinload(CafeteriaVenta.pagos),
         )
         .order_by(CafeteriaVenta.fecha.desc(), CafeteriaVenta.id.desc())

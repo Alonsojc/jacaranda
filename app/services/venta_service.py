@@ -221,7 +221,7 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
         lealtad_config = obtener_configuracion(db)
         cliente_lealtad = db.query(Cliente).filter(
             Cliente.id == data.cliente_id
-        ).with_for_update().first()
+        ).populate_existing().with_for_update().first()
         if not cliente_lealtad:
             raise ValueError("Cliente no encontrado")
         aplicar_expiracion_puntos(db, cliente_lealtad, lealtad_config)
@@ -815,7 +815,7 @@ def cancelar_venta(
 
         cliente = db.query(Cliente).filter(
             Cliente.id == venta.cliente_id
-        ).with_for_update().first()
+        ).populate_existing().with_for_update().first()
         if cliente:
             puntos_antes = cliente.puntos_acumulados
             monto_antes = Decimal(str(cliente.monto_lealtad_acumulado or 0))
@@ -920,7 +920,7 @@ def obtener_venta(db: Session, venta_id: int) -> Venta:
     venta = (
         db.query(Venta)
         .options(
-            joinedload(Venta.detalles).joinedload(DetalleVenta.producto),
+            joinedload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
             joinedload(Venta.pagos),
         )
         .filter(Venta.id == venta_id)
@@ -938,7 +938,7 @@ def listar_ventas(
     limit: int = 100,
 ):
     query = db.query(Venta).options(
-        joinedload(Venta.detalles).joinedload(DetalleVenta.producto),
+        joinedload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
         joinedload(Venta.pagos),
     )
     if fecha_inicio:
@@ -953,7 +953,7 @@ def listar_ventas(
                 datetime.combine(fecha_fin, datetime.max.time(), tzinfo=_zona_operacion())
             )
         )
-    return query.order_by(Venta.fecha.desc()).limit(limit).all()
+    return query.order_by(Venta.fecha.desc(), Venta.id.desc()).limit(limit).all()
 
 
 def _consulta_historial(db, fecha_inicio, fecha_fin, metodo=None, buscar=""):
@@ -982,7 +982,7 @@ def historial_ventas(db, fecha_inicio, fecha_fin, metodo=None, buscar="", pagina
     ).one()
     total = query.count()
     items = query.options(
-        selectinload(Venta.detalles).joinedload(DetalleVenta.producto),
+        selectinload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
         selectinload(Venta.pagos),
     ).order_by(Venta.fecha.desc(), Venta.id.desc()).offset((pagina - 1) * limite).limit(limite).all()
     return {"items": items, "total": total, "total_cobrado": cobrado,
@@ -1002,7 +1002,7 @@ def exportar_historial_ventas(db, fecha_inicio, fecha_fin, metodo=None, buscar="
                          "Subtotal", "IVA", "Total", "Estado"])
         yield "\ufeff" + buf.getvalue()
         ventas = query.options(
-            selectinload(Venta.detalles).joinedload(DetalleVenta.producto),
+            selectinload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
             selectinload(Venta.pagos),
         ).order_by(Venta.fecha.desc(), Venta.id.desc()).yield_per(200)
         for venta in ventas:
@@ -1173,7 +1173,7 @@ def _totales_corte(
     limite_inferior = periodo_inicio if corte_anterior else inicio_dia
 
     ventas_query = db.query(Venta).options(
-        joinedload(Venta.detalles).joinedload(DetalleVenta.producto),
+        joinedload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
         joinedload(Venta.pagos),
     ).filter(
         Venta.fecha > limite_inferior if corte_anterior else Venta.fecha >= limite_inferior,

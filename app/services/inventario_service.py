@@ -8,7 +8,7 @@ from decimal import Decimal
 from datetime import date
 import re
 import unicodedata
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, defer, joinedload
 from sqlalchemy import and_, func
 
 from app.core.time_utils import operation_today
@@ -830,7 +830,9 @@ def _guardar_movimientos(
 
 def bloquear_productos(db: Session, ids: set[int]) -> dict[int, Producto]:
     """Adquirir siempre los bloqueos en el mismo orden, sin cambiar el orden del ticket."""
-    productos = db.query(Producto).filter(Producto.id.in_(ids)).order_by(
+    productos = db.query(Producto).options(
+        defer(Producto.imagen),
+    ).filter(Producto.id.in_(ids)).order_by(
         Producto.id,
     ).populate_existing().with_for_update().all()
     return {p.id: p for p in productos}
