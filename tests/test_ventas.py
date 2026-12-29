@@ -852,6 +852,50 @@ class TestVentas:
         assert ticket["leyenda_fiscal"] == "Este ticket NO es un comprobante fiscal."
         assert "30 días" not in ticket["leyenda_fiscal"]
 
+    def test_ticket_desglosa_descuento_e_identifica_cancelaciones_en_pdf(self, client, auth_headers):
+        from io import BytesIO
+
+        from pypdf import PdfReader
+
+        pid = self._crear_producto(client, auth_headers, "PAN-PDF", "22.50", nombre="Pan <chico> & piña")
+        self._agregar_stock(client, auth_headers, pid, 10)
+        resp = client.post("/api/v1/punto-de-venta/ventas", json={
+            "metodo_pago": "01", "monto_recibido": "50.00", "iva_factura_tasa": "0.08",
+            "detalles": [{"producto_id": pid, "cantidad": 2, "descuento": "6.75"}],
+        }, headers=auth_headers)
+        assert resp.status_code == 201, resp.text
+        base = f"/api/v1/punto-de-venta/ventas/{resp.json()['id']}"
+        ticket = client.get(base + "/ticket", headers=auth_headers).json()
+        assert ticket["estado"] == "completada"
+        assert ticket["productos"][0]["descuento"] == 6.75
+        assert ticket["subtotal_antes_descuento"] == "$45.00"
+        assert ticket["descuento"] == "$6.75"
+        assert ticket["subtotal"] == "$38.25"
+        assert ticket["iva"] == "$3.06"
+        assert ticket["total"] == "$41.31"
+
+        def leer_pdf():
+            pdf = client.get(base + "/ticket/pdf", headers=auth_headers)
+            assert pdf.status_code == 200
+            assert pdf.headers["content-type"] == "application/pdf"
+            paginas = PdfReader(BytesIO(pdf.content)).pages
+            assert len(paginas) == 1
+            assert 226 < float(paginas[0].mediabox.width) < 228
+            assert float(paginas[0].mediabox.height) < 500
+            return paginas[0].extract_text()
+
+        texto = leer_pdf()
+        assert "Pan <chico> & piña" in texto
+        assert "2 x $22.50 - $6.75 = $38.25" in texto
+        assert "Descuento: -$6.75" in texto
+        assert "TOTAL: $41.31" in texto
+        assert "Cambio: $8.69" in texto
+        assert "VENTA CANCELADA" not in texto
+        cancelada = client.post(base + "/cancelar", json={"motivo": "Captura duplicada"}, headers=auth_headers)
+        assert cancelada.status_code == 200
+        assert "VENTA CANCELADA" in leer_pdf()
+        assert client.get(base + "/ticket", headers=auth_headers).json()["estado"] == "cancelada"
+
     def test_pos_no_cobra_iva_por_default_y_agrega_8_para_factura(self, client, auth_headers):
         pid = self._crear_producto(client, auth_headers, "PASTEL-001", "100.00")
         self._agregar_stock(client, auth_headers, pid, 10)
