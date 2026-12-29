@@ -455,6 +455,8 @@ function actualizarPropietarioColasVentas(){}function nuevaClaveIdempotencia(){t
 async function flush(){for(let i=0;i<10;i++)await Promise.resolve();}
 """
     code = section("function leerPedidosPendientesLocal()", "function hayColasVentasConPropietario()")
+    code += section("function ordenarValorHuella(", "function diferenciaFechasVentaLegacy(")
+    code += section("function errorPendientePorRevisar(", "function mismaVentaPendiente(")
     code += section("function guardarPedidosPendientes()", "function pedidosPendientesComoCache()")
     node(harness + code + r"""
 async function run(){
@@ -467,6 +469,9 @@ async function run(){
   stored.set('jacaranda_pedidos_pendientes',JSON.stringify([{id:'existing',payload:{idempotency_key:'existing'}}]));
   await guardarPedidoPendiente({idempotency_key:'mine'},1,'old-token');
   await guardarPedidoPendiente({idempotency_key:'mine'},1,'old-token');
+  await assert.rejects(guardarPedidoPendiente({idempotency_key:'mine',anticipo:10},1,'old-token'),
+    {code:'REVISAR_PENDIENTE'});
+  assert.deepEqual(leerPedidosPendientesLocal()[1].payload,{idempotency_key:'mine'});
   assert.deepEqual(leerPedidosPendientesLocal().map(p=>p.id),['existing','mine']);
 }
 """)

@@ -242,6 +242,26 @@ def test_price_conflict_recalculates_only_on_request_and_preserves_delivery():
 """)
 
 
+def test_entrega_con_clave_utilizada_requiere_revisar_la_cuenta_y_no_cambia_de_clave():
+    node(HARNESS + DELIVERY_HARNESS + DELIVERY + r"""
+let accept=false;function confirmarAccion(){return Promise.resolve(accept);}
+(async()=>{
+  const sent=registrarCafeteria();
+  requests[0].reject({status:409,detail:{codigo:'reintento_distinto',mensaje:'Revisa la cuenta'}});await sent;
+  assert.equal(field('caf-datos').inert,true);assert.equal(field('caf-revisar-precio').hidden,true);
+  assert.equal(field('caf-entrega-error').textContent,'Revisa la cuenta');
+  assert.equal(field('caf-registrar').disabled,true);
+  await registrarCafeteria();await revisarPreciosCafeteria();await limpiarEntregaCafeteria();
+  assert.equal(cafCart.length,1);assert.equal(field('caf-pago-inicial').value,'10.50');
+  assert.equal(_cafIdempotencyKey,requests[0].args[2].idempotency_key);
+  assert.equal(requests.length,1);assert.equal(keyCount,1);
+  accept=true;await limpiarEntregaCafeteria();assert.equal(cafCart.length,0);
+  assert.equal(field('caf-datos').inert,false);assert.equal(field('caf-registrar').disabled,false);
+  assert.equal(requests.length,1);
+})();
+""")
+
+
 def test_uncertain_delivery_retries_original_values_and_only_explicitly_discards():
     node(HARNESS + DELIVERY_HARNESS + DELIVERY + r"""
 let accept=false;function confirmarAccion(){return Promise.resolve(accept);}

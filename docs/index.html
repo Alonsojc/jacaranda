@@ -6495,10 +6495,12 @@ function procesarVenta() {
     // Un rechazo del servidor nunca es una venta offline, aunque haya fallado otra consulta.
     if (e === 'offline' || (e && (e.status === 0 || e.code === 'TIMEOUT'))) {
       if (body.pago_integrado) {
+        errorCobro('No se confirmó la venta. Revisa el historial y el estado de CLIP antes de volver a cobrar.');
         toast('CLIP requiere conexión para enviar el cobro a la terminal', true);
         return;
       }
       if (body.canjear_recompensa_lealtad) {
+        errorCobro('No se confirmó el canje. Al recuperar la conexión, revisa el historial antes de volver a cobrar.');
         toast('No se puede canjear recompensa sin conexión', true);
         return;
       }
@@ -6514,13 +6516,20 @@ function procesarVenta() {
         _ventaIdempotencyKey = null;
       }).catch(function(e) {
         if (!sesionVentaSigueActiva()) return;
+        if (e && e.code === 'REVISAR_PENDIENTE') {
+          errorCobro(e.message);
+          actualizarBannerOffline();
+          return;
+        }
         var mensajeGuardado = e && /sesi\u00f3n cambi\u00f3/i.test(e.message || '')
           ? 'La sesi\u00f3n cambi\u00f3. Vuelve a entrar; tu ticket sigue en pantalla.'
           : 'No se pudo guardar la venta en este dispositivo. No cierres la app y libera espacio.';
+        errorCobro(mensajeGuardado);
         toast(mensajeGuardado, true);
       });
     } else {
       var mensaje = (e && e.message) || 'Error al registrar venta';
+      if (e && e.status >= 500) mensaje = 'No se confirmó la venta. Revisa el historial. Para recuperar el ticket, reintenta con los mismos datos sin volver a cobrar.';
       if (e && e.status === 422 && mensaje === '422') mensaje = 'Revisa las cantidades y descuentos del ticket.';
       errorCobro(mensaje);
       toast(mensaje, true);
@@ -6776,6 +6785,24 @@ function programarRecargaSesionCompartida() {
   setTimeout(function() { window.location.reload(); }, 0);
 }
 
+function errorPendientePorRevisar(mensaje) {
+  var error = new Error(mensaje);
+  error.code = 'REVISAR_PENDIENTE';
+  return error;
+}
+
+function mismaVentaPendiente(actual, nueva, propietario) {
+  if (!ventaPendienteProtegidaPara(actual, propietario)) return false;
+  function captura(venta) {
+    var datos = payloadVentaPendiente(venta);
+    // El servidor usa las partidas del pago dividido y conserva la primera hora de cobro.
+    delete datos.fecha_cobro_local;
+    if (datos.pagos && datos.pagos.length) delete datos.monto_recibido;
+    return JSON.stringify(ordenarValorHuella(datos));
+  }
+  return captura(actual) === captura(nueva);
+}
+
 function agregarVentaPendienteCompartida(venta, versionSesion, tokenSesion) {
   var propietarioVenta = usuarioIdDesdeTokenVentas(tokenSesion);
   if (!propietarioVenta) return Promise.reject(new Error('No se pudo identificar al usuario de la venta'));
@@ -6795,10 +6822,17 @@ function agregarVentaPendienteCompartida(venta, versionSesion, tokenSesion) {
       _queue_owner: propietarioVenta
     });
     var clave = claveVentaPendienteCompartida(ventaProtegida);
-    var yaExiste = _ventasPendientes.some(function(actual) {
+    var existente = _ventasPendientes.find(function(actual) {
       return clave && claveVentaPendienteCompartida(actual) === clave;
     });
-    if (!yaExiste) _ventasPendientes.push(ventaProtegida);
+    var enRevision = leerVentasLegacyRevision().some(function(item) {
+      return clave && item && claveVentaPendienteCompartida(item.venta) === clave;
+    });
+    if (enRevision || (existente && !mismaVentaPendiente(existente, ventaProtegida, propietarioVenta))) {
+      throw errorPendientePorRevisar('Hay una venta anterior por revisar. Esta captura sigue en pantalla. Revisa los pendientes antes de continuar. No vuelvas a cobrar.');
+    }
+    if (existente) return _ventasPendientes.length;
+    _ventasPendientes.push(ventaProtegida);
     if (!guardarVentasPendientesLocal()) {
       _ventasPendientes = leerVentasPendientesLocal();
       throw new Error('No se pudo guardar la venta');
@@ -7134,9 +7168,12 @@ function recuperarVentaLegacyCompartida(itemKey, versionSesion, tokenSesion) {
       _queue_owner: propietarioRecuperacion
     });
     var claveVenta = claveVentaPendienteCompartida(ventaRecuperada);
-    var yaPendiente = _ventasPendientes.some(function(venta) {
+    var yaPendiente = _ventasPendientes.find(function(venta) {
       return claveVenta && claveVentaPendienteCompartida(venta) === claveVenta;
     });
+    if (yaPendiente && !mismaVentaPendiente(yaPendiente, ventaRecuperada, propietarioRecuperacion)) {
+      throw errorPendientePorRevisar('La venta pendiente tiene otros datos. Revisa ambas capturas en el corte antes de continuar.');
+    }
     if (!yaPendiente) _ventasPendientes.push(ventaRecuperada);
     if (!guardarVentasPendientesLocal()) {
       _ventasPendientes = leerVentasPendientesLocal();
@@ -8779,6 +8816,7 @@ function metodoPagoCafeteria(metodo) {
 
 function registrarCafeteria() {
   if (_cafEnProceso || (window._permisos || {}).cafeteria !== 'editar') return;
+  if (_cafEntregaPendiente && _cafEntregaPendiente.requiereRevision) return;
   if (_cafEntregaPendiente) return enviarEntregaCafeteria(_cafEntregaPendiente);
   if (!cafCart.length) return mensajeEntregaCafeteria('Agrega al menos un producto.');
   var cliente = cafeteriaCatalogoPorId(document.getElementById('caf-cliente-id').value);
@@ -8824,10 +8862,12 @@ function mensajeEntregaCafeteria(mensaje, revisar) {
 function bloquearEntregaCafeteria(ocupada) {
   _cafEnProceso = ocupada;
   var boton = document.getElementById('caf-registrar');
-  boton.disabled = ocupada || (window._permisos || {}).cafeteria !== 'editar';
-  boton.textContent = ocupada ? 'Espera un momento…' : _cafEntregaPendiente ? 'Reintentar la misma entrega' : 'Registrar entrega';
+  var revisar = !!(_cafEntregaPendiente && _cafEntregaPendiente.requiereRevision);
+  boton.disabled = ocupada || revisar || (window._permisos || {}).cafeteria !== 'editar';
+  boton.textContent = ocupada ? 'Espera un momento…' : revisar ? 'Entrega por revisar' : _cafEntregaPendiente ? 'Reintentar la misma entrega' : 'Registrar entrega';
   document.getElementById('caf-revisar-precio').disabled = ocupada;
   document.getElementById('caf-limpiar').disabled = ocupada;
+  document.getElementById('caf-limpiar').textContent = revisar ? 'Ya revisé la cuenta' : 'Limpiar';
   document.getElementById('caf-datos').inert = ocupada || !!_cafEntregaPendiente;
   document.getElementById('caf-catalogo').inert = ocupada || !!_cafEntregaPendiente;
 }
@@ -8877,6 +8917,9 @@ async function enviarEntregaCafeteria(body) {
     if (version !== _versionSesion) return;
     if (registrada) {
       mensajeEntregaCafeteria('Entrega registrada. Actualiza las cuentas antes de continuar.');
+    } else if (e.status === 409 && e.detail && e.detail.codigo === 'reintento_distinto') {
+      _cafEntregaPendiente = {requiereRevision:true};
+      mensajeEntregaCafeteria(e.detail.mensaje || 'Revisa la entrega anterior y los pagos de la cuenta. No repitas el anticipo.');
     } else if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
       _cafEntregaPendiente = null;
       _cafIdempotencyKey = null;
@@ -9762,7 +9805,12 @@ function guardarPedidoPendiente(pedido, versionSesion, tokenSesion) {
     verificarPropietarioColasVentas(TOKEN);
     _pedidosPendientes = leerPedidosPendientesLocal();
     for (var i = 0; i < _pedidosPendientes.length; i++) {
-      if (_pedidosPendientes[i].payload && _pedidosPendientes[i].payload.idempotency_key === key) return;
+      var previo = _pedidosPendientes[i];
+      if (!previo.payload || previo.payload.idempotency_key !== key) continue;
+      if (previo.requiere_revision || JSON.stringify(ordenarValorHuella(previo.payload)) !== JSON.stringify(ordenarValorHuella(pedido))) {
+        throw errorPendientePorRevisar('Ya hay un pedido pendiente de este intento. Los cambios siguen en pantalla. Revisa la bandeja antes de continuar.');
+      }
+      return;
     }
     _pedidosPendientes.push({id: key, creado_en: new Date().toISOString(), payload: pedido});
     guardarPedidosPendientes();
@@ -9999,13 +10047,17 @@ function guardarPed() {
         if (_calPedVisible) renderCalPed();
         actualizarIndicadorPedidos();
         toast('Pedido guardado pendiente de sincronizar para ' + nom, true);
-      }).catch(function() {
+      }).catch(function(errorLocal) {
         if (!sesionColasVigente(versionPedido, tokenPedido)) {
           toast('La sesi\u00f3n cambi\u00f3 antes de guardar el pedido pendiente. Vuelve a intentar con la cuenta anterior.', true);
           return;
         }
         _pedidoEnProceso = false;
         setPedidoGuardando(false);
+        if (errorLocal && errorLocal.code === 'REVISAR_PENDIENTE') {
+          mostrarErrorPedido(errorLocal.message);
+          return;
+        }
         mostrarErrorPedido('No se pudo guardar el pedido pendiente. Revisa la sesi\u00f3n y vuelve a intentar.');
         toast('No se guard\u00f3 el pedido pendiente. Revisa la sesi\u00f3n.', true);
       });

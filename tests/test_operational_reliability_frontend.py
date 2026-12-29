@@ -324,6 +324,38 @@ assert.ok(!request[0].includes('pagina='));
 """)
 
 
+def test_dos_capturas_sin_conexion_solo_se_unifican_si_son_la_misma_venta():
+    names = ["ordenarValorHuella", "normalizarIdentidadVentas", "ventaPendienteProtegidaPara",
+             "claveVentaPendienteCompartida", "payloadVentaPendiente", "mismaVentaPendiente",
+             "errorPendientePorRevisar", "agregarVentaPendienteCompartida"]
+    node(r"""
+const assert=require('node:assert/strict'),VENTAS_QUEUE_ROW_VERSION=1;
+let _ventasPendientes=[],almacen=[],revisiones=[],escrituras=0;
+function usuarioIdDesdeTokenVentas(){return '8';}function leerPropietarioColasVentas(){return '8';}
+function conBloqueoColasVentas(fn){return Promise.resolve().then(()=>fn(()=>{}));}
+function exigirSesionColasVigente(){}function leerVentasLegacyRevision(){return revisiones;}
+function leerVentasPendientesLocal(){return structuredClone(almacen);}
+function guardarVentasPendientesLocal(){almacen=structuredClone(_ventasPendientes);escrituras++;return true;}
+""" + "\n".join(function(n) for n in names) + r"""
+(async()=>{
+  const original={idempotency_key:'v1',monto_recibido:20,total_esperado:15,
+    detalles:[{producto_id:1,cantidad:1}],_timestamp:'2026-12-29T11:00:00Z'};
+  const guardar=v=>agregarVentaPendienteCompartida(v,1,'t');
+  assert.equal(await guardar(original),1);
+  assert.equal(await guardar({...original,detalles:[{cantidad:1,producto_id:1}],_timestamp:'otra'}),1);
+  for(const cambios of [{detalles:[{producto_id:2,cantidad:1}]},{monto_recibido:30},{cliente_id:1}]) {
+    await assert.rejects(guardar({...original,...cambios}),{code:'REVISAR_PENDIENTE'});
+  }
+  assert.equal(escrituras,1);assert.equal(almacen[0].detalles[0].producto_id,1);
+  almacen[0]._queue_owner='otra';
+  await assert.rejects(guardar(original),{code:'REVISAR_PENDIENTE'});
+  revisiones=[{venta:original}];almacen=[];
+  await assert.rejects(guardar(original),{code:'REVISAR_PENDIENTE'});
+  assert.equal(escrituras,1);assert.equal(almacen.length,0);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""")
+
+
 def test_un_rechazo_o_un_error_de_pantalla_no_genera_una_venta_pendiente():
     node(r"""
 const assert=require('node:assert/strict'),fields={},colas=[],avisos=[];
