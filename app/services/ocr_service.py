@@ -111,11 +111,13 @@ def preparar_documento(data: bytes, mime: str, *, tabla: bool = False) -> tuple[
         except (PyPdfError, RecursionError, OSError) as exc:
             raise ValueError("El PDF esta danado o no se puede leer") from exc
         return [_bloque(data, mime)], []
-    if mime not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+    formatos = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP", "image/gif": "GIF"}
+    if mime not in formatos:
         raise ValueError("Formato no compatible. Exporta la foto como JPG o PNG")
     avisos = []
     try:
-        with Image.open(BytesIO(data)) as original:
+        # Restringir también el decodificador al formato detectado al leer el archivo.
+        with Image.open(BytesIO(data), formats=[formatos[mime]]) as original:
             if original.width * original.height > 40_000_000:
                 raise ValueError("La foto es demasiado grande; usa una resolucion menor")
             if getattr(original, "n_frames", 1) != 1:

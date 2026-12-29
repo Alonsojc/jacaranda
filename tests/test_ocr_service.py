@@ -97,6 +97,12 @@ def test_enums_anulables_usan_ramas_con_tipos_escalares(campo, valores):
     }
 
 
+@pytest.mark.parametrize("formato", ["TIFF", "BMP", "JPEG"])
+def test_rechaza_contenido_distinto_al_formato_detectado(formato):
+    with pytest.raises(ValueError, match="foto"):
+        ocr.preparar_documento(imagen(formato=formato), "image/png")
+
+
 @pytest.mark.parametrize("formato,mime", [("PNG", "image/png"), ("WEBP", "image/webp"), ("GIF", "image/gif")])
 def test_prepara_formatos_y_limita_resolucion(formato, mime):
     blocks, _ = ocr.preparar_documento(imagen((2000, 2000), formato), mime)
