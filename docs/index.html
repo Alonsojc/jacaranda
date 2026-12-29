@@ -1581,17 +1581,19 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 <div class="row r2">
 <div class="card" style="min-width:0;overflow:hidden">
 <h3>Cuadre de caja</h3>
+<div id="c-aviso-cambios" role="alert" tabindex="-1" hidden style="background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:8px;padding:.6rem;margin-bottom:.6rem;line-height:1.4;scroll-margin-top:85px"></div>
 <div id="c-cerrado-msg" style="display:none;background:#ecfdf5;border:1px solid #bbf7d0;color:#166534;border-radius:8px;padding:.45rem .6rem;margin-bottom:.6rem;font-size:.8rem;font-weight:600"></div>
 <div id="c-corte-acciones" class="corte-actions" style="display:none;margin:-.1rem 0 .7rem"></div>
 <div id="c-periodo" style="color:var(--mut);font-size:.78rem;margin:-.2rem 0 .45rem">Turno 1 · Desde el inicio del d&iacute;a</div>
 <div class="srow"><span>Ventas del turno</span><span class="green" id="c-total">$0.00</span></div>
 <div class="srow"><span>Tickets del turno</span><span id="c-tickets">0</span></div>
+<div class="srow"><span>Cancelaciones del turno</span><span id="c-cancelaciones">0</span></div>
 <div style="border-top:2px solid var(--brd);margin:.8rem 0;padding-top:.8rem">
 <div class="frow" style="margin-bottom:.6rem">
 <div class="fg"><label for="c-fondo">Fondo inicial</label><input type="number" inputmode="decimal" min="0" step="0.01" id="c-fondo" value="2000" style="font-weight:700" oninput="this.dataset.editado='1';calcularDiferencia()"></div>
 <div class="fg"><label for="c-real">Efectivo contado antes del retiro</label><input type="number" inputmode="decimal" min="0" step="0.01" id="c-real" placeholder="Cuenta el efectivo..." style="font-weight:700" oninput="calcularDiferencia()"></div>
 </div>
-<div class="fg" style="margin-bottom:.6rem"><label>Notas del corte</label><input id="c-notas" placeholder="Obligatorio si hay diferencia"></div>
+<div class="fg" style="margin-bottom:.6rem"><label for="c-notas">Notas del corte</label><input id="c-notas" placeholder="Obligatorio si hay diferencia"></div>
 <div class="srow"><span>Esperado (fondo + ventas ef.)</span><span id="c-esperado" style="font-weight:700">$2,000.00</span></div>
 <div class="srow"><span>Efectivo real</span><span id="c-contado" style="font-weight:700">--</span></div>
 <div class="srow" style="font-weight:700"><span>Diferencia</span><span id="c-dif">--</span></div>
@@ -3891,6 +3893,7 @@ function invalidarTareasSesion() {
   _corteGuardando = false;
   _ultimoCorteRegistrado = null;
   _cortesCache = {};
+  if (typeof reiniciarCajaSesion === 'function') reiniciarCajaSesion();
   _posProductsData = null;
   _catalogoPOSLocal = false;
   _posGroups = {};
@@ -4899,16 +4902,18 @@ function apiProtegida(method, path, body, accion) {
 }
 
 function apiProtegidaConPasswordAdmin(method, path, body, accion) {
+  var version = _versionSesion;
   return pedirPasswordAdmin(accion, true).then(function(headers) {
-    return api(method, path, body, false, headers);
+    return api(method, path, body, false, headers, version);
   });
 }
 
 function apiCritica(method, path, body, accion, motivo) {
+  var version = _versionSesion;
   return pedirPasswordAdminSiHaceFalta(accion).then(function(headers) {
     var h = headers || {};
     if (motivo) h['X-Admin-Override-Motivo'] = encodeURIComponent(motivo);
-    return api(method, path, body, false, h);
+    return api(method, path, body, false, h, version);
   });
 }
 
@@ -5329,15 +5334,12 @@ function activarConTeclado(e, fn) {
 function irKpiDashboard(tipo) {
   var hoy = fechaHoyISO();
   if (tipo === 'ventas-hoy' || tipo === 'tickets-hoy') {
-    go('corte');
-    setTimeout(function() {
-      var fecha = document.getElementById('c-fecha');
-      if (fecha) fecha.value = hoy;
-      cargarCorte();
+    document.getElementById('c-fecha').value = hoy;
+    return go('corte').then(function(cargado) {
+      if (!cargado || !document.getElementById('corte').classList.contains('on')) return;
       var lista = document.getElementById('c-ventas-list');
       if (lista) lista.scrollIntoView({behavior:'smooth', block:'center'});
-    }, 0);
-    return;
+    });
   }
 
   go('rep');
@@ -11797,9 +11799,9 @@ function corteActualParaCompartir() {
   if (guardado) return guardado;
   var fecha = document.getElementById('c-fecha').value;
   if (_resumenCorteVista.fecha !== fecha) throw new Error('Actualiza el corte antes de compartir');
-  var fondo = Number(document.getElementById('c-fondo').value);
+  var fondo = importeCorte('c-fondo');
   var realTexto = document.getElementById('c-real').value;
-  var real = realTexto === '' ? null : Number(realTexto);
+  var real = realTexto === '' ? null : importeCorte('c-real');
   if (!Number.isFinite(fondo) || fondo < 0 || (real != null && (!Number.isFinite(real) || real < 0))) {
     throw new Error('Revisa fondo inicial y efectivo contado');
   }
@@ -13580,6 +13582,7 @@ function cargarCorte() {
   var hoy = fechaInput.value;
   document.getElementById('c-ventas-fecha').textContent = textoFechaVentasCorte(hoy);
   var seq = ++_corteCargaSeq, version = _versionSesion;
+  document.getElementById('c-aviso-cambios').hidden = true;
   _corteVistaLista = false;
   _resumenCorteVista = null;
   _corteActual = null;
@@ -13592,7 +13595,7 @@ function cargarCorte() {
   document.getElementById('btn-corte').textContent = 'Cargando turno…';
   habilitarSalidaCorte(false);
   actualizarKpisCorte(null);
-  ['c-total','c-tickets'].forEach(function(id) {
+  ['c-total','c-tickets','c-cancelaciones'].forEach(function(id) {
     document.getElementById(id).textContent = '--';
   });
   calcularDiferencia();
@@ -13601,7 +13604,11 @@ function cargarCorte() {
     if (seq !== _corteCargaSeq || version !== _versionSesion || fechaInput.value !== hoy) return false;
     var ventas = datos.ventas, resumen = datos.resumen;
     var campos = ['total_ventas_efectivo','total_ventas_tarjeta','total_ventas_transferencia','total_ventas_clip','total_ventas_bbva','total_ventas'];
-    if (!Array.isArray(ventas) || resumen.fecha !== hoy || campos.some(function(k) { return resumen[k] == null || !Number.isFinite(Number(resumen[k])); })) throw new Error('Respuesta de corte incompleta');
+    if (!Array.isArray(ventas) || resumen.fecha !== hoy || ventas.length !== resumen.numero_ventas ||
+        !Number.isSafeInteger(resumen.numero_cancelaciones) || resumen.numero_cancelaciones < 0 ||
+        campos.some(function(k) { return resumen[k] == null || !Number.isFinite(Number(resumen[k])); })) {
+      throw new Error('Respuesta de corte incompleta');
+    }
     _corteVentas = ventas;
     var h = '';
     for (var i = 0; i < ventas.length; i++) {
@@ -13624,6 +13631,7 @@ function cargarCorte() {
     actualizarKpisCorte(resumen);
     document.getElementById('c-total').textContent = '$' + fmt(resumen.total_ventas);
     document.getElementById('c-tickets').textContent = resumen.numero_ventas;
+    document.getElementById('c-cancelaciones').textContent = resumen.numero_cancelaciones;
     _efTotal = Number(resumen.total_ventas_efectivo);
     _resumenCorteVista = resumen;
     _corteVistaLista = true;
@@ -14311,9 +14319,9 @@ function borrarEgreso(id) {
 
 function calcularDiferencia() {
   actualizarResguardoCorte('c');
-  var real = parseFloat(document.getElementById('c-real').value);
-  var fondo = parseFloat(document.getElementById('c-fondo').value) || 0;
-  var esperado = Number.isFinite(_efTotal) ? Math.round((fondo + _efTotal) * 100) / 100 : null;
+  var real = importeCorte('c-real');
+  var fondo = importeCorte('c-fondo');
+  var esperado = Number.isFinite(_efTotal) && Number.isFinite(fondo) ? Math.round((fondo + _efTotal) * 100) / 100 : null;
   document.getElementById('c-esperado').textContent = esperado == null ? '--' : '$' + fmt(esperado);
   if (isNaN(real)) { document.getElementById('c-contado').textContent = '--'; document.getElementById('c-dif').textContent = '--'; return; }
   document.getElementById('c-contado').textContent = '$' + fmt(real);
@@ -14326,10 +14334,16 @@ function calcularDiferencia() {
 }
 
 function actualizarResguardoCorte(prefijo) {
-  var real = parseFloat(document.getElementById(prefijo + '-real').value);
-  var fondo = parseFloat(document.getElementById(prefijo + '-fondo-entregado').value);
+  var real = importeCorte(prefijo + '-real');
+  var fondo = importeCorte(prefijo + '-fondo-entregado');
   var valido = Number.isFinite(real) && Number.isFinite(fondo) && fondo >= 0 && real >= fondo;
   document.getElementById(prefijo + '-retiro').value = valido ? (real - fondo).toFixed(2) : '';
+}
+
+function importeCorte(id) {
+  var centavos = centavosCobro(id);
+  if (!document.getElementById(id).value.trim() || !Number.isSafeInteger(centavos) || centavos >= 1e14) return NaN;
+  return centavos / 100;
 }
 
 function datosEntregaCorte(prefijo, real) {
@@ -14338,9 +14352,9 @@ function datosEntregaCorte(prefijo, real) {
   if (!fondoTexto && prefijo === 'mce' && !recibido) {
     return {retiros: 0, fondo_entregado: null, recibido_por: null};
   }
-  var fondo = Number(fondoTexto);
+  var fondo = importeCorte(prefijo + '-fondo-entregado');
   if (!fondoTexto || !Number.isFinite(fondo) || fondo < 0 || fondo > real) {
-    throw new Error('El fondo entregado debe estar entre cero y el efectivo contado');
+    throw new Error('Usa hasta dos decimales en el fondo entregado, entre cero y el efectivo contado');
   }
   var retiro = Math.round((real - fondo) * 100) / 100;
   if (retiro > 0 && !recibido) throw new Error('Indica quién recibe el retiro a resguardo');
@@ -14387,9 +14401,12 @@ function realizarCorte() {
     toast('Sincroniza o revisa las ventas de este dispositivo antes de cerrar caja', true);
     return;
   }
-  var fondo = parseFloat(document.getElementById('c-fondo').value) || 0;
-  var real = parseFloat(document.getElementById('c-real').value);
-  if (!Number.isFinite(real) || real < 0 || fondo < 0) { toast('Revisa fondo inicial y efectivo contado', true); return; }
+  var fondo = importeCorte('c-fondo');
+  var real = importeCorte('c-real');
+  if (!Number.isFinite(real) || !Number.isFinite(fondo)) {
+    toast('Revisa el fondo y el efectivo contado. Usa hasta dos decimales.', true);
+    return;
+  }
   var entrega;
   try { entrega = datosEntregaCorte('c', real); }
   catch (e) { toast(e.message, true); return; }
@@ -14398,7 +14415,12 @@ function realizarCorte() {
   boton.textContent = 'Registrando corte…';
   habilitarSalidaCorte(false);
   return api('POST', '/punto-de-venta/corte-caja', {
-    turno_esperado: {fecha: resumen.fecha, numero: resumen.siguiente_turno},
+    turno_esperado: {fecha: resumen.fecha, numero: resumen.siguiente_turno, totales: {
+      numero_ventas: resumen.numero_ventas, numero_cancelaciones: resumen.numero_cancelaciones,
+      total_ventas: resumen.total_ventas, total_ventas_efectivo: resumen.total_ventas_efectivo,
+      total_ventas_tarjeta: resumen.total_ventas_tarjeta, total_ventas_transferencia: resumen.total_ventas_transferencia,
+      total_ventas_clip: resumen.total_ventas_clip, total_ventas_bbva: resumen.total_ventas_bbva
+    }},
     fondo_inicial: fondo,
     efectivo_real: real,
     retiros: entrega.retiros,
@@ -14425,11 +14447,20 @@ function realizarCorte() {
       // La petición pudo haberse guardado. No arrastrar el retiro a otro turno.
       limpiarConteoCorte();
       boton.textContent = 'Verificando corte…';
-      return cargarCorte().then(function() {
+      return cargarCorte().then(function(lista) {
         if (version !== _versionSesion || resumen.fecha !== document.getElementById('c-fecha').value) return;
-        var msg = document.getElementById('c-cerrado-msg');
-        msg.textContent = 'Revisa el turno ' + resumen.siguiente_turno + ' en el historial antes de repetir el corte. ' + (msg.style.display === 'none' ? '' : msg.textContent);
-        msg.style.display = 'block';
+        var aviso = document.getElementById('c-aviso-cambios');
+        if (e.status === 409 && lista && resumen.fecha === fechaHoyISO() && _resumenCorteVista.siguiente_turno === resumen.siguiente_turno) {
+          document.getElementById('c-fondo').value = fondo.toFixed(2);
+          document.getElementById('c-fondo').dataset.editado = '1';
+          calcularDiferencia();
+          aviso.textContent = 'Cambiaron los totales del turno. No se registró el corte ni el retiro. Revisa las ventas actualizadas y vuelve a contar el efectivo.';
+        } else {
+          aviso.textContent = 'Revisa el turno ' + resumen.siguiente_turno + ' en el historial antes de repetir el corte.';
+        }
+        aviso.hidden = false;
+        aviso.focus();
+        aviso.scrollIntoView({block:'center'});
       });
     }
     mostrarResumenCorte(resumen.fecha, resumen);
@@ -14448,6 +14479,35 @@ function limpiarConteoCorte(fondo) {
     delete campo.dataset.editado;
   });
   calcularDiferencia();
+}
+
+function reiniciarCajaSesion() {
+  _corteCargaSeq++;
+  _ticketCargaSeq++;
+  _corteVistaLista = false;
+  _resumenCorteVista = _corteActual = _efTotal = null;
+  _corteVentas = [];
+  _histVentasCargando = false;
+  _ultimoTicket = _ventaActualId = _mtVentaId = null;
+  _mtFolio = '';
+  ['modal-ticket', 'modal-corte-editar', 'modal-corte-registrado'].forEach(function(id) {
+    document.getElementById(id).classList.remove('on');
+  });
+  document.querySelectorAll('#modal-corte-editar input, #corte input, #corte select').forEach(function(campo) {
+    campo.value = '';
+  });
+  ['c-cerrado-msg','c-periodo','c-corte-acciones','c-historial','c-ventas-list','c-ventas-fecha',
+   'c-aviso-cambios','corte-registrado-mensaje','hv-count','hv-total','mt-folio','mt-detalles','mt-productos',
+   'c-tickets','c-total','c-cancelaciones'].forEach(function(id) {
+    document.getElementById(id).textContent = '';
+  });
+  document.getElementById('c-aviso-cambios').hidden = true;
+  document.getElementById('c-cerrado-msg').style.display = 'none';
+  document.getElementById('btn-corte').disabled = true;
+  document.getElementById('hv-consultar').disabled = false;
+  habilitarSalidaCorte(false);
+  actualizarKpisCorte(null);
+  limpiarConteoCorte();
 }
 
 // ─── Clientes ────────────────────────────────────────────────────
@@ -14775,12 +14835,14 @@ function renderAccionesCorteActual(corte) {
 }
 
 function cargarHistorialCortes() {
-  api('GET', '/punto-de-venta/cortes-caja?limit=15').then(function(cortes) {
+  var version = _versionSesion, seq = _corteCargaSeq;
+  return api('GET', '/punto-de-venta/cortes-caja?limit=15').then(function(cortes) {
+    if (version !== _versionSesion || seq !== _corteCargaSeq) return;
+    _cortesCache = {};
     if (!cortes.length) {
       document.getElementById('c-historial').innerHTML = '<p style="color:var(--mut);font-size:.83rem;text-align:center">Sin cortes registrados</p>';
       return;
     }
-    _cortesCache = {};
     var h = '';
     for (var i = 0; i < cortes.length; i++) {
       var c = cortes[i];
@@ -14796,6 +14858,7 @@ function cargarHistorialCortes() {
     }
     document.getElementById('c-historial').innerHTML = h;
   }).catch(function() {
+    if (version !== _versionSesion || seq !== _corteCargaSeq) return;
     document.getElementById('c-historial').innerHTML = '<p style="color:var(--mut);font-size:.83rem">Error al cargar</p>';
   });
 }
@@ -14822,9 +14885,10 @@ function abrirEditarCorte(id) {
 }
 
 function guardarEdicionCorte() {
+  var version = _versionSesion;
   var id = document.getElementById('mce-id').value;
-  var fondo = parseFloat(document.getElementById('mce-fondo').value);
-  var real = parseFloat(document.getElementById('mce-real').value);
+  var fondo = importeCorte('mce-fondo');
+  var real = importeCorte('mce-real');
   var motivo = document.getElementById('mce-motivo').value.trim();
   if (isNaN(fondo) || fondo < 0 || isNaN(real) || real < 0) {
     toast('Revisa fondo inicial y efectivo contado', true);
@@ -14843,15 +14907,17 @@ function guardarEdicionCorte() {
     notas: document.getElementById('mce-notas').value.trim() || null,
     motivo: motivo
   }, 'editar corte de caja').then(function() {
+    if (version !== _versionSesion) return;
     cerrarModal('modal-corte-editar');
     toast('Corte actualizado');
     cargarCorte();
   }).catch(function(e) {
-    if (e.message !== 'Autorizacion cancelada') toast(e.message || 'No se pudo actualizar el corte', true);
+    if (version === _versionSesion && e.message !== 'Autorizacion cancelada') toast(e.message || 'No se pudo actualizar el corte', true);
   });
 }
 
 async function cambiarEstadoCorte(id, accion) {
+  var version = _versionSesion;
   var etiqueta = accion === 'reabrir' ? 'Reabrir corte' : 'Cancelar corte';
   var detalle = accion === 'reabrir'
     ? 'El corte quedará en historial y podrás registrar uno nuevo para ese día.'
@@ -14865,7 +14931,7 @@ async function cambiarEstadoCorte(id, accion) {
     acceptText: 'Continuar',
     tone: accion === 'cancelar' ? 'danger' : 'warning'
   });
-  if (motivo == null) return;
+  if (version !== _versionSesion || motivo == null) return;
   motivo = motivo.trim();
   if (motivo.length < 5) { toast('Escribe un motivo más claro', true); return; }
   var confirmado = await confirmarAccion({
@@ -14875,12 +14941,13 @@ async function cambiarEstadoCorte(id, accion) {
     acceptText: accion === 'reabrir' ? 'Reabrir' : 'Cancelar corte',
     tone: accion === 'cancelar' ? 'danger' : 'warning'
   });
-  if (!confirmado) return;
-    apiProtegidaConPasswordAdmin('POST', '/punto-de-venta/cortes-caja/' + id + '/' + accion, {motivo: motivo}, etiqueta.toLowerCase()).then(function() {
+  if (version !== _versionSesion || !confirmado) return;
+  return apiProtegidaConPasswordAdmin('POST', '/punto-de-venta/cortes-caja/' + id + '/' + accion, {motivo: motivo}, etiqueta.toLowerCase()).then(function() {
+    if (version !== _versionSesion) return;
     toast(accion === 'reabrir' ? 'Corte reabierto' : 'Corte cancelado');
     cargarCorte();
   }).catch(function(e) {
-    if (e.message !== 'Autorizacion cancelada') toast(e.message || 'No se pudo cambiar el corte', true);
+    if (version === _versionSesion && e.message !== 'Autorizacion cancelada') toast(e.message || 'No se pudo cambiar el corte', true);
   });
 }
 

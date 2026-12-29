@@ -9,6 +9,7 @@ import pytest
 
 
 HTML = Path("docs/index.html").read_text(encoding="utf-8")
+MONEY = HTML[HTML.index("function centavosCobro("):HTML.index("function calcularCobro(")]
 
 
 def test_cash_closing_surface_has_print_and_lifecycle_actions():
@@ -73,7 +74,7 @@ def test_cash_handover_math_validation_and_receipt_text():
         offset = HTML.index(start)
         return HTML[offset:HTML.index(end, offset)]
 
-    helpers = section("function actualizarResguardoCorte", "function realizarCorte")
+    helpers = MONEY + section("function actualizarResguardoCorte", "function realizarCorte")
     helpers += section("function celdaCSVReporte", "function exportarEgresosCSV")
     thermal = section("function textoTicketTermico", "function textoCorteParaEasyPos")
     receipt = section("function textoCorteParaEasyPos", "function imprimirCorteActual")
@@ -109,6 +110,10 @@ assert.equal(datosEntregaCorte('c', 2000).retiros, 0);
 fields['c-fondo-entregado'].value = '2000.10';
 fields['c-recibido-por'].value = 'Alonso';
 assert.equal(datosEntregaCorte('c', 5000.30).retiros, 3000.2);
+fields['c-fondo-entregado'].value = '2000.001';
+assert.throws(() => datosEntregaCorte('c', 5000.30));
+assert(Number.isNaN(importeCorte('c-fondo-entregado')));
+fields['c-fondo-entregado'].value = '2000.10';
 fields['mce-fondo-entregado'] = {value: ''};
 fields['mce-recibido-por'] = {value: ''};
 assert.equal(datosEntregaCorte('mce', 5000).fondo_entregado, null);
@@ -175,7 +180,7 @@ const requests=[];
 function api(method,path) { return new Promise((resolve,reject)=>requests.push({path,resolve,reject})); }
 function apiLecturaRecuperable(path) { return api('GET', path); }
 function summary(date,total) { return {fecha:date,total_ventas_efectivo:total,total_ventas_tarjeta:0,
-total_ventas_transferencia:0,total_ventas_clip:0,total_ventas_bbva:0,total_ventas:total,numero_ventas:0}; }
+total_ventas_transferencia:0,total_ventas_clip:0,total_ventas_bbva:0,total_ventas:total,numero_ventas:0,numero_cancelaciones:2}; }
 """ + load + r"""
 async function run() {
   document.getElementById('c-fecha').value='2026-10-05';
@@ -187,6 +192,7 @@ async function run() {
   assert.equal(_corteVistaLista,false);
   assert.equal(requests.length,2);
   requests[1].resolve({ventas:[],resumen:summary('2026-10-06',502.5)}); assert.equal(await latest,true);
+  assert.equal(fields['c-cancelaciones'].textContent,2);
   assert.equal(_efTotal,502.5); assert.equal(fields['mathLast'],502.5);
   assert.equal(fields['btn-imprimir-corte'].disabled,false);
   requests[0].resolve({ventas:[],resumen:summary('2026-10-05',900)}); await old;
@@ -199,10 +205,86 @@ async function run() {
   latest=cargarCorte();_versionSesion++;_efTotal=99;_corteVistaLista=true;
   requests[3].resolve({ventas:[],resumen:summary('2026-10-06',500)});
   assert.equal(await latest,false);assert.equal(_efTotal,99);assert.equal(_corteVistaLista,true);
+  latest=cargarCorte();
+  requests[4].resolve({ventas:[],resumen:{...summary('2026-10-06',500),numero_ventas:1}});
+  assert.equal(await latest,false);assert.equal(fields['btn-corte'].disabled,true);
+  latest=cargarCorte();
+  requests[5].resolve({ventas:[],resumen:{...summary('2026-10-06',500),numero_cancelaciones:null}});
+  assert.equal(await latest,false);assert.equal(_corteVistaLista,false);
 }
 run().catch(e=>{console.error(e);process.exit(1)});
 """
     result = subprocess.run([node, "-e", js], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_cut_sends_visible_channels_and_requires_recount_after_concurrent_sale():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required")
+    functions = HTML[HTML.index("function calcularDiferencia()"):HTML.index("function reiniciarCajaSesion()")]
+    js = MONEY + functions + r"""
+const assert=require('node:assert/strict'), fields={}, requests=[];
+const field=id=>fields[id]||={value:'',defaultValue:'',textContent:'',dataset:{},style:{},focus(){},scrollIntoView(){}};
+const document={getElementById:field};
+const totales={total_ventas:'75.25',total_ventas_efectivo:'25.25',total_ventas_transferencia:'50.00',
+  total_ventas_bbva:'0',total_ventas_clip:'0',total_ventas_tarjeta:'0',numero_ventas:2,numero_cancelaciones:1};
+const fecha='2026-10-10', _ventasPendientes=[], _ventasLegacyRevision=[];
+let _resumenCorteVista={...totales,fecha,siguiente_turno:2},_versionSesion=3,_corteGuardando=false;
+let _corteVistaLista=true,_efTotal=25.25, recargas=0;
+function fechaHoyISO(){return fecha;}
+function toast(){}
+function fmt(v){return Number(v).toFixed(2);}
+function habilitarSalidaCorte(){}
+function api(method,path,body){return new Promise((resolve,reject)=>requests.push({method,path,body,reject}));}
+async function cargarCorte(){
+  recargas++;_resumenCorteVista={..._resumenCorteVista,total_ventas:'95.25',total_ventas_transferencia:'70.00'};
+  field('btn-corte').disabled=false;return true;
+}
+(async()=>{
+  field('c-fecha').value=fecha;field('c-fondo').value='100.50';
+  field('c-fondo-entregado').value='100.50';field('c-recibido-por').value='Caja';
+  for(const valor of ['125.751','-10','1e2','']){
+    field('c-real').value=valor;await realizarCorte();assert.equal(requests.length,0);
+  }
+  field('c-real').value='125.75';
+  const primero=realizarCorte();await realizarCorte();
+  assert.equal(requests.length,1);
+  assert.deepEqual(requests[0].body.turno_esperado,{fecha,numero:2,totales});
+  assert.equal(requests[0].body.retiros,25.25);
+  requests[0].reject({status:409});await primero;
+  assert.equal(recargas,1);assert.equal(requests.length,1);
+  assert.equal(field('c-fondo').value,'100.50');assert.equal(field('c-real').value,'');
+  assert.equal(field('c-recibido-por').value,'');assert.equal(field('c-retiro').value,'');
+  assert.match(field('c-aviso-cambios').textContent,/vuelve a contar/);
+  await realizarCorte();assert.equal(requests.length,1);
+})();
+"""
+    result = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+def test_history_cannot_replace_newer_result_or_repaint_after_logout():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required")
+    functions = HTML[HTML.index("function cargarHistorialCortes()"):HTML.index("function corteParaAccion(")]
+    js = functions + r"""
+const assert=require('node:assert/strict'), requests=[], history={innerHTML:''};
+const document={getElementById:id=>history};
+let _versionSesion=2, _corteCargaSeq=0, _cortesCache={};
+function api(){return new Promise((resolve,reject)=>requests.push({resolve,reject}));}
+(async()=>{
+  let first=cargarHistorialCortes();_corteCargaSeq++;
+  let next=cargarHistorialCortes();requests[1].resolve([]);await next;
+  requests[0].reject(new Error('anterior'));await first;
+  assert.match(history.innerHTML,/Sin cortes registrados/);
+  first=cargarHistorialCortes();_versionSesion++;history.innerHTML='';
+  requests[2].resolve([{id:3}]);await first;
+  assert.equal(history.innerHTML,'');assert.deepEqual(_cortesCache,{});
+})();
+"""
+    result = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
 
 
@@ -335,7 +417,7 @@ function fechaISOOperacion() { return '2026-10-06'; }
 function fechaHoyISO() { return '2026-10-06'; }
 let _efTotal = null, _corteVistaLista = false, _resumenCorteVista = null;
 let _corteActual = null, _ultimoCorteRegistrado = null, _corteVentas = [];
-""" + section("function calcularDiferencia", "function realizarCorte") + section(
+""" + MONEY + section("function calcularDiferencia", "function realizarCorte") + section(
         "function textoTicketTermico", "// ─── Fotos masivas"
     ) + r"""
 fields['c-fondo'] = {value:'2000'};
@@ -475,7 +557,7 @@ let _corteVistaLista=false, _resumenCorteVista=null;
 let _corteActual=null, _ultimoCorteRegistrado=null, _corteVentas=[];
 """ + section("function partesFechaOperacion", "function fechaHoraOperacionInput") + section(
         "function instanteUTC", "function formatearInstanteOperacion"
-    ) + section("function actualizarResguardoCorte", "function realizarCorte") + section(
+    ) + MONEY + section("function actualizarResguardoCorte", "function realizarCorte") + section(
         "function textoTicketTermico", "function imprimirCorteActual"
     ) + section("function celdaCSVReporte", "function exportarEgresosCSV") + section(
         "function exportarCorteCSV", "// ─── Pronóstico producción"
