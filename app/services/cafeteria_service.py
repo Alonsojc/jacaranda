@@ -284,6 +284,10 @@ def _bloquear_venta(db: Session, venta_id: int) -> CafeteriaVenta:
     return venta
 
 
+class PrecioCafeteriaModificado(ValueError):
+    """El precio o el total actual no coincide con el que se mostró en pantalla."""
+
+
 def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> CafeteriaVenta:
     # El folio CAF es una sola serie, incluso entre clientes y fechas distintas.
     bloquear_transaccion(db, 674323, 1)
@@ -298,7 +302,6 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
 
     fecha_entrega = _validar_fecha(data.fecha_entrega or operation_today(), "entrega")
     fecha_pago = _validar_fecha(data.fecha_pago_inicial or operation_today(), "pago")
-    cafeteria = _resolver_cafeteria(db, data, usuario_id)
     subtotal_total = Decimal("0")
     iva_0_total = Decimal("0")
     iva_16_total = Decimal("0")
@@ -317,6 +320,11 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
         precio = Decimal(producto.precio_cafeteria or producto.precio_unitario or 0)
         if precio <= 0:
             raise ValueError(f"Producto '{producto.nombre}' no tiene precio de cafetería válido")
+        if item.precio_esperado is not None and precio != item.precio_esperado:
+            raise PrecioCafeteriaModificado(
+                f"El precio de {producto.nombre} cambió de ${item.precio_esperado:,.2f} "
+                f"a ${precio:,.2f}. No se guardó la entrega."
+            )
 
         subtotal_linea = _q(precio * cantidad)
         tasa_iva = tasa_factura
@@ -345,10 +353,15 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
     total = _q(subtotal_total + total_impuestos)
     if total >= Decimal("1e12"):
         raise ValueError("El total supera el importe máximo permitido")
+    if data.total_esperado is not None and total != data.total_esperado:
+        raise PrecioCafeteriaModificado(
+            f"El total cambió de ${data.total_esperado:,.2f} a ${total:,.2f}. No se guardó la entrega."
+        )
     pago_inicial = _q(Decimal(data.pago_inicial or 0))
     if pago_inicial > total:
         raise ValueError("El pago inicial no puede ser mayor al total")
 
+    cafeteria = _resolver_cafeteria(db, data, usuario_id)
     ahora_local = datetime.now(_zona_operacion())
     fecha = _normalizar_fecha_db(ahora_local)
     dias_credito = data.dias_credito
