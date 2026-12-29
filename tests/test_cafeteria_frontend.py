@@ -49,8 +49,34 @@ const cuenta={id:1,folio:'CAF-PRUEBA',cafeteria_nombre:'Cafe & Uno',total:'100.0
   pagos:[{id:1,monto:'25.00',fecha:'2026-10-05T06:00:00Z',fecha_pago:'2026-10-05',
     metodo_pago:'03',terminal:'efectivo',referencia:'REF <uno>'}]};
 """
-FUNCTIONS = (section("function metodoPagoCafeteria", "function registrarCafeteria")
+FUNCTIONS = (section("function centavosCobro(", "function calcularCobro(")
+             + section("function metodoPagoCafeteria", "function registrarCafeteria")
              + section("function cargarCafeteriaVentas", "async function cancelarCafeteria"))
+DELIVERY = (section("function centavosCobro(", "function calcularCobro(")
+            + section("function diasCreditoCapturados(", "function actualizarCreditoCafeteria(")
+            + section("function precioCafeteriaProducto(", "function cargarCafeteria(")
+            + section("function redondearCentavosMitadPar(", "function actualizarIvaFacturaUI(")
+            + section("function cafTotals()", "function actualizarIvaFacturaCafeteriaUI(")
+            + section("function mapPagoCafeteria()", "function cargarCafeteriaVentas()"))
+DELIVERY_HARNESS = r"""
+const field=id=>document.getElementById(id), requests=[], POS_FACTURA_IVA_TASA=0.08;
+let cafCart=[{id:3,n:'Concha',q:2,p:50}],_cafEntregaPendiente=null,_cafEnProceso=false,
+  _cafIdempotencyKey=null,_cafFacturaIvaActiva=false,_cafClientesSeq=0,_cafClientes=[],
+  _cafClienteGuardando=false,catalogo=[{id:3,nombre:'Concha',precio_cafeteria:'51.00',activo:true}];
+function api(...args){const d=deferred();requests.push({args,...d});return d.promise;}
+function apiLecturaRecuperable(){return Promise.resolve(catalogo);}
+function cafeteriaCatalogoPorId(){return {id:2,nombre:'Café'};}
+function cafClear(){cafCart=[];_cafIdempotencyKey=null;_cafEntregaPendiente=null;}
+function cafRen(){}
+function renderCafeteriaProductos(){}
+function cargarCafeteriaProductos(){}
+function cargarCafeteriaClientes(){}
+function cargarClientesCobranzaCafeteria(){return Promise.resolve(true);}
+function cargarCafeteriaVentas(){refreshes++;}
+field('caf-dias').value='7';field('caf-contacto').value='Encargada';
+field('caf-pago-inicial').value='10.50';field('caf-fecha-entrega').value=fechaHoyISO();
+field('caf-fecha-pago-inicial').value=fechaHoyISO();
+"""
 SESSION_RESET = section("function invalidarTareasSesion()", "function moduloDesactivado")
 SESSION_HARNESS = r"""
 let _ticketEdicion=null,_ventaEnProceso=false,_apiGetCache={},_apiGetInFlight={},_migracionVentasTx=null;
@@ -170,9 +196,94 @@ assert(h.includes('CAF-PRUEBA'));assert(!h.includes('CAF-PAGADA'));assert(!h.inc
 assert(h.includes('No registrada'));assert(h.includes('Pagos (1)'));
 assert(h.includes('2026'));assert(h.includes('REF &lt;uno&gt;'));assert(!h.includes('REF <uno>'));
 assert(h.includes('Pan &lt;chocolate&gt;'));
+const button=h.match(/class="limpiar caf-cancel"[^>]+/)[0];
+assert(button.includes('data-folio="CAF-PRUEBA"'));
+let received;
+const click=new Function('cancelarCafeteria',button.match(/onclick="([^"]+)"/)[1]);
+click.call({dataset:{folio:cuenta.folio}},(...args)=>{received=args;});
+assert.deepEqual(received,[1,cuenta.folio]);
 _cafCobranzaVista='historial';window._permisos.cafeteria='ver';renderCafeteriaVentas([paid,canceled]);
 h=fields['caf-ventas'].innerHTML;assert(h.includes('CAF-PAGADA'));assert(h.includes('CAF-CANCELADA'));
 assert(!h.includes('Pago parcial'));assert(!h.includes('Editar fecha de entrega'));
+""")
+
+
+def test_price_conflict_recalculates_only_on_request_and_preserves_delivery():
+    node(HARNESS + DELIVERY_HARNESS + DELIVERY + r"""
+(async()=>{
+  const sent=registrarCafeteria();await registrarCafeteria();
+  assert.equal(requests.length,1);assert.equal(field('caf-catalogo').inert,true);
+  const body=requests[0].args[2];
+  assert.equal(body.total_esperado,100);assert.equal(body.pago_inicial,10.50);
+  assert.deepEqual(body.detalles,[{producto_id:3,cantidad:2,precio_esperado:50}]);
+  requests[0].reject(Object.assign(new Error('Cambió el precio'),{status:409}));await sent;
+  assert.equal(cafTotals().total,100);assert.equal(field('caf-datos').inert,false);
+  assert.equal(field('caf-revisar-precio').hidden,false);
+  catalogo[0].activo=false;await revisarPreciosCafeteria();
+  assert.equal(cafTotals().total,100);assert.match(field('caf-entrega-error').textContent,/Retira/);
+  catalogo[0].activo=true;await revisarPreciosCafeteria();
+  assert.equal(cafTotals().total,102);assert.equal(requests.length,1);
+  assert.equal(field('caf-pago-inicial').value,'10.50');assert.equal(field('caf-revisar-precio').hidden,true);
+  const confirmed=registrarCafeteria(),updated=requests[1].args[2];
+  assert.equal(updated.total_esperado,102);assert.equal(updated.detalles[0].precio_esperado,51);
+  assert.notEqual(updated.idempotency_key,body.idempotency_key);
+  requests[1].resolve({folio:'CAF-2'});await confirmed;
+  assert.equal(cafCart.length,0);assert.equal(refreshes,1);
+})();
+""")
+
+
+def test_uncertain_delivery_retries_original_values_and_only_explicitly_discards():
+    node(HARNESS + DELIVERY_HARNESS + DELIVERY + r"""
+let accept=false;function confirmarAccion(){return Promise.resolve(accept);}
+(async()=>{
+  const sent=registrarCafeteria();requests[0].reject({status:0});await sent;
+  const original=JSON.stringify(requests[0].args[2]);
+  assert.equal(field('caf-datos').inert,true);assert.equal(field('caf-catalogo').inert,true);
+  assert.match(field('caf-registrar').textContent,/Reintentar/);
+  await limpiarEntregaCafeteria();assert.equal(cafCart.length,1);
+  field('caf-pago-inicial').value='50';cafCart[0].q=10;
+  await revisarPreciosCafeteria();const second=registrarCafeteria();
+  assert.equal(JSON.stringify(requests[1].args[2]),original);assert.equal(keyCount,1);
+  requests[1].reject({status:503});await second;
+  accept=true;await limpiarEntregaCafeteria();assert.equal(_cafEntregaPendiente,null);
+  assert.equal(cafCart.length,0);assert.equal(field('caf-datos').inert,false);
+})();
+""")
+
+
+def test_invalid_dates_credit_and_cents_prevent_delivery_and_old_session_cannot_repaint():
+    node(HARNESS + DELIVERY_HARNESS + DELIVERY + r"""
+(async()=>{
+  for(const days of ['','3.5','2e1','-1','61']) {
+    field('caf-dias').value=days;await registrarCafeteria();
+  }
+  field('caf-dias').value='0';
+  for(const amount of ['-1','-','2.001','100.01']) {
+    field('caf-pago-inicial').value=amount;await registrarCafeteria();
+  }
+  field('caf-pago-inicial').value='10';field('caf-fecha-pago-inicial').value='2026-10-09';
+  await registrarCafeteria();assert.equal(requests.length,0);
+  field('caf-fecha-pago-inicial').value=fechaHoyISO();_cafFacturaIvaActiva=true;
+  const first=registrarCafeteria();assert.equal(requests[0].args[2].total_esperado,108);
+  _versionSesion++;reiniciarEntregaCafeteria();cafCart=[{id:7,n:'Otro',q:1,p:25}];
+  const second=registrarCafeteria();requests[0].resolve({folio:'anterior'});await first;
+  assert.equal(_cafEnProceso,true);assert.equal(refreshes,0);assert.equal(cafCart[0].id,7);
+  requests[1].resolve({folio:'nuevo'});await second;
+  assert.equal(_cafEnProceso,false);assert.equal(refreshes,1);
+})();
+""")
+
+
+def test_changing_user_during_cancellation_aborts_the_request():
+    node(HARNESS + section("async function cancelarCafeteria(", "function cargarCafeteriaReportes(") + r"""
+let confirm;function solicitarEntrada(){return Promise.resolve('Entrega duplicada');}
+function confirmarAccion(){confirm=deferred();return confirm.promise;}
+function apiCritica(){assert.fail('Se intentó cancelar desde otra sesión');}
+(async()=>{
+  const cancel=cancelarCafeteria(9,'CAF-9');await Promise.resolve();
+  _versionSesion++;confirm.resolve(true);await cancel;
+})();
 """)
 
 
@@ -207,6 +318,7 @@ let requests=[];function api(...args){const d=deferred();requests.push({args,...
 (async()=>{
   _cafVentas=[cuenta];pagarCafeteria(1,true);assert.equal(fields['caf-pago-monto'].readOnly,true);
   fields['caf-pago-monto'].value='999';await guardarPagoCafeteria();assert.equal(requests.length,0);
+  fields['caf-pago-monto'].value='20.001';await guardarPagoCafeteria();assert.equal(requests.length,0);
   fields['caf-pago-monto'].value='75';let first=guardarPagoCafeteria();
   requests[0].reject(Object.assign(new Error('Saldo cambió'),{status:400}));await first;
   assert.equal(fields['caf-pago-monto'].disabled,false);assert.equal(_cafPagoContext.body,null);

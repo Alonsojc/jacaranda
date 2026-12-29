@@ -943,6 +943,24 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:5.4rem}
 @media(max-width:768px){
 body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6rem + env(safe-area-inset-bottom,0px))}
 }
+.caf-atajos{display:none}
+#caf-revisar-precio{background:#fff;color:#704116;border:1px solid #ad7546;min-height:44px}
+#caf-entrega-error:empty,#caf-revisar-precio[hidden]{display:none}
+#caf-entrega-error{font-size:.9rem;line-height:1.45;color:#923627;margin-top:.65rem}
+#caf-registrar{background:#805348;color:#fff}
+#caf-datos[inert]{opacity:.75}
+@media(max-width:900px){
+.caf-atajos{position:sticky;top:56px;display:flex;gap:.5rem;z-index:15;background:var(--cream);padding:.45rem 0}
+.caf-atajos button{flex:1;min-height:46px;border-radius:10px;border:1px solid #b8877a;background:white;color:#704b42;font:600 .9rem 'Inter',sans-serif;cursor:pointer}
+.caf-atajos button:first-child{flex:1.35;background:#805348;color:white}
+#caf-cuenta,#caf-cobranza,#caf-catalogo{scroll-margin-top:125px}
+}
+@media(max-width:480px){
+.caf-ticket-row{grid-template-columns:minmax(0,1fr) auto;gap:.25rem .45rem}
+.caf-ticket-name{grid-column:1/-1;grid-row:1}
+.caf-ticket-qty,.caf-ticket-right{grid-row:2}
+.caf-ticket-right{flex-wrap:wrap}
+}
 #inv-conteo{max-width:760px;margin:0 auto}
 @media(max-width:540px){
 #inv>.section-tabs{display:grid;grid-template-columns:1.18fr .9fr 1fr}
@@ -1287,12 +1305,18 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 <button type="button" class="sales-mode-btn" data-sales-mode="cdmx" data-module="pos" onclick="cambiarModoVenta('cdmx')" role="tab" aria-label="Men&uacute; de CDMX" aria-selected="false">CDMX</button>
 </div>
 </div>
+<div class="caf-atajos">
+  <button type="button" id="caf-ver-cuenta" onclick="document.getElementById('caf-cuenta').scrollIntoView()">Ver cuenta</button>
+  <button type="button" onclick="document.getElementById('caf-cobranza').scrollIntoView()">Por cobrar</button>
+  <button type="button" onclick="document.getElementById('caf-catalogo').scrollIntoView()">Productos</button>
+</div>
 <div class="pos-grid">
-<div class="pos-prods">
+<div class="pos-prods" id="caf-catalogo">
 <input type="text" id="caf-search" placeholder="Buscar producto..." oninput="filtrarPOS('caf')" style="width:100%;padding:.55rem .8rem;border:1px solid var(--brd);border-radius:10px;font-size:.85rem;margin-bottom:.7rem;font-family:inherit;transition:border-color .2s;outline:none" onfocus="this.style.borderColor='var(--v)'" onblur="this.style.borderColor=''">
 <div id="caf-products"><p style="color:var(--mut);text-align:center;padding:2rem">Cargando productos...</p></div>
 </div>
-<div class="tkt caf-account">
+<div class="tkt caf-account" id="caf-cuenta">
+<div id="caf-datos">
 <h3>Cuenta cafeter&iacute;a</h3>
 <div id="caf-items"></div>
 <button type="button" id="caf-iva-factura-btn" class="pos-tax-toggle" onclick="toggleCafFacturaIva()" aria-pressed="false">Agregar 8% IVA para factura</button>
@@ -1311,18 +1335,18 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 </div>
 </div>
 <div class="frow">
-<div class="fg"><label>Contacto</label><input id="caf-contacto" placeholder="Persona"></div>
-<div class="fg"><label>Tel&eacute;fono</label><input id="caf-tel" inputmode="tel" placeholder="442..."></div>
+<div class="fg"><label for="caf-contacto">Contacto</label><input id="caf-contacto" placeholder="Persona"></div>
+<div class="fg"><label for="caf-tel">Tel&eacute;fono</label><input id="caf-tel" inputmode="tel" placeholder="442..."></div>
 </div>
 <div class="frow">
-<div class="fg"><label>D&iacute;as de cr&eacute;dito</label><input id="caf-dias" type="number" min="0" max="60" step="1" value="7" oninput="actualizarCreditoCafeteria()"></div>
-<div class="fg"><label>Pago inicial</label><input id="caf-pago-inicial" type="number" step="0.01" min="0" value="0" oninput="actualizarFechasCafeteria()"></div>
+<div class="fg"><label for="caf-dias">D&iacute;as de cr&eacute;dito</label><input id="caf-dias" type="number" inputmode="numeric" min="0" max="60" step="1" value="7" oninput="actualizarCreditoCafeteria()"></div>
+<div class="fg"><label for="caf-pago-inicial">Pago inicial</label><input id="caf-pago-inicial" type="number" inputmode="decimal" step="0.01" min="0" value="0" oninput="actualizarFechasCafeteria()"></div>
 </div>
 <div class="frow">
-<div class="fg"><label for="caf-fecha-entrega">Fecha entregado</label><input id="caf-fecha-entrega" type="date" required onchange="actualizarCreditoCafeteria()"></div>
-<div class="fg"><label for="caf-fecha-pago-inicial">Fecha pago inicial</label><input id="caf-fecha-pago-inicial" type="date" disabled></div>
+<div class="fg"><label for="caf-fecha-entrega">Fecha de entrega</label><input id="caf-fecha-entrega" type="date" required onchange="actualizarCreditoCafeteria()"></div>
+<div class="fg"><label for="caf-fecha-pago-inicial">Fecha del pago inicial</label><input id="caf-fecha-pago-inicial" type="date" disabled></div>
 </div>
-<div class="fg"><label>Notas</label><input id="caf-notas" placeholder="Orden, referencia, condiciones..."></div>
+<div class="fg"><label for="caf-notas">Notas</label><input id="caf-notas" placeholder="Orden, referencia, condiciones..."></div>
 <div class="caf-account-strip">
 <span id="caf-credito-label">Cr&eacute;dito 7 d&iacute;as</span>
 <span id="caf-vencimiento-label">Vence al registrar</span>
@@ -1334,11 +1358,14 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 <button type="button" class="pbtn sel" id="caf-pm-trans" onclick="setCafPm('trans')" aria-pressed="true">&#127974; Transferencia</button>
 <button type="button" class="pbtn" id="caf-pm-bbva" onclick="setCafPm('bbva')" aria-pressed="false">&#127974; BBVA</button>
 </div>
-<button class="cobrar" onclick="registrarCafeteria()">Registrar entrega</button>
-<button class="limpiar" onclick="cafClear()">Limpiar</button>
+</div>
+<div id="caf-entrega-error" role="status" aria-live="polite"></div>
+<button type="button" class="limpiar" id="caf-revisar-precio" onclick="revisarPreciosCafeteria()" hidden>Actualizar precios y revisar</button>
+<button type="button" class="cobrar" id="caf-registrar" onclick="registrarCafeteria()">Registrar entrega</button>
+<button type="button" class="limpiar" id="caf-limpiar" onclick="limpiarEntregaCafeteria()">Limpiar</button>
 </div>
 </div>
-<section class="caf-cobranza" aria-labelledby="caf-cobranza-title">
+<section class="caf-cobranza" id="caf-cobranza" aria-labelledby="caf-cobranza-title">
 <div class="caf-cobranza-header">
 <h3 id="caf-cobranza-title">Cuentas por cobrar</h3>
 <div class="caf-cobranza-actions">
@@ -3068,7 +3095,7 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 <p id="caf-pago-cuenta" style="font-size:.85rem;margin:.5rem 0"></p>
 <p id="caf-pago-saldo" style="font-weight:700;margin-bottom:.8rem"></p>
 <div class="frow">
-<div class="fg"><label for="caf-pago-monto">Monto pagado</label><input type="number" id="caf-pago-monto" min="0.01" step="0.01" required></div>
+<div class="fg"><label for="caf-pago-monto">Monto pagado</label><input type="number" id="caf-pago-monto" inputmode="decimal" min="0.01" step="0.01" required></div>
 <div class="fg"><label for="caf-pago-fecha">Fecha pago</label><input type="date" id="caf-pago-fecha" required></div>
 </div>
 <div class="fg"><label for="caf-pago-metodo">M&eacute;todo</label><select id="caf-pago-metodo" required><option value="trans">Transferencia</option><option value="ef">Efectivo</option><option value="clip">CLIP</option><option value="bbva">BBVA</option></select></div>
@@ -3721,6 +3748,7 @@ var cart = [], pm = 'ef', _posCanal = 'mostrador';
 var POS_FACTURA_IVA_TASA = 0.08, _posFacturaIvaActiva = false;
 var _clienteRecompensaActual = null, _canjearRecompensaLealtad = false;
 var cafCart = [], cafPm = 'trans', _cafFacturaIvaActiva = false, _cafGroups = {}, _cafProductById = {}, _cafVentas = [], _cafClientes = [], _cafEnProceso = false, _cafIdempotencyKey = null, _cafClienteGuardando = false;
+var _cafEntregaPendiente = null, _cafClientesSeq = 0;
 var _cafCobranzaVista = 'pendientes', _cafCobranzaOffset = 0, _cafCobranzaSeq = 0, _cafCobranzaMas = false;
 var _cafPagoContext = null, _cafPagosPendientes = {}, _cafPagoGuardando = false, _cafFechaGuardando = {};
 var _ventaEnProceso = false, _ventaIdempotencyKey = null, _ventaHoraCobro = null;
@@ -3868,6 +3896,7 @@ function invalidarTareasSesion() {
   _posGroups = {};
   _cafGroups = {};
   _cafProductById = {};
+  if (typeof reiniciarEntregaCafeteria === 'function') reiniciarEntregaCafeteria();
   _pedidoCatalogo = [];
   _pedidoDatosCargados = false;
   if (typeof resetAsistencia === 'function') resetAsistencia();
@@ -8426,6 +8455,7 @@ function precioCafeteriaProducto(p) {
 function cargarCafeteria() { return initCafeteria(); }
 
 function initCafeteria() {
+  bloquearEntregaCafeteria(_cafEnProceso);
   setCafPm(cafPm || 'trans');
   actualizarFechasCafeteria();
   actualizarCreditoCafeteria();
@@ -8460,22 +8490,21 @@ function cafeteriaCatalogoPorId(id) {
 }
 
 function cargarCafeteriaClientes(selectedId) {
+  var version = _versionSesion, seq = ++_cafClientesSeq;
   var select = document.getElementById('caf-cliente-id');
-  var conservarId = selectedId || (select && select.value) || '';
-  return apiListaCompleta('/cafeteria/clientes').then(function(items) {
+  if (_cafEntregaPendiente) return Promise.resolve(_cafClientes);
+  function aplicar(items) {
+    if (version !== _versionSesion || seq !== _cafClientesSeq) return [];
+    if (_cafEntregaPendiente || (_cafEnProceso && select.value)) return _cafClientes;
+    // La selección y los campos pudieron cambiar mientras llegaba el catálogo.
+    var conservarId = selectedId || select.value;
+    var anterior = !selectedId && cafeteriaCatalogoPorId(conservarId);
     _cafClientes = items || [];
     renderCafeteriasSelect(_cafClientes, conservarId);
-    seleccionarCafeteriaCatalogo();
+    seleccionarCafeteriaCatalogo(anterior);
     return _cafClientes;
-  }).catch(function() {
-    if (_cafClientes.length) {
-      renderCafeteriasSelect(_cafClientes, conservarId);
-      seleccionarCafeteriaCatalogo();
-      return _cafClientes;
-    }
-    renderCafeteriasSelect([], '');
-    seleccionarCafeteriaCatalogo();
-  });
+  }
+  return apiListaCompleta('/cafeteria/clientes').then(aplicar, function() { return aplicar(_cafClientes); });
 }
 
 function renderCafeteriasSelect(items, selectedId) {
@@ -8490,7 +8519,7 @@ function renderCafeteriasSelect(items, selectedId) {
   select.innerHTML = h;
 }
 
-function seleccionarCafeteriaCatalogo() {
+function seleccionarCafeteriaCatalogo(anterior) {
   var select = document.getElementById('caf-cliente-id');
   if (!select) return;
   var cliente = cafeteriaCatalogoPorId(select.value);
@@ -8498,9 +8527,10 @@ function seleccionarCafeteriaCatalogo() {
   var tel = document.getElementById('caf-tel');
   var dias = document.getElementById('caf-dias');
   var editar = document.getElementById('caf-editar-cliente-btn');
-  if (contacto) contacto.value = cliente ? (cliente.contacto_nombre || '') : '';
-  if (tel) tel.value = cliente ? (cliente.telefono || '') : '';
-  if (dias) dias.value = cliente && cliente.dias_credito != null ? cliente.dias_credito : 7;
+  var mismo = anterior && cliente && anterior.id === cliente.id;
+  if (contacto && (!mismo || contacto.value === (anterior.contacto_nombre || ''))) contacto.value = cliente ? (cliente.contacto_nombre || '') : '';
+  if (tel && (!mismo || tel.value === (anterior.telefono || ''))) tel.value = cliente ? (cliente.telefono || '') : '';
+  if (dias && (!mismo || dias.value === String(anterior.dias_credito))) dias.value = cliente && cliente.dias_credito != null ? cliente.dias_credito : 7;
   if (editar) editar.disabled = !cliente;
   actualizarCreditoCafeteria();
 }
@@ -8534,7 +8564,7 @@ function guardarCafeteriaCatalogo() {
   if (_cafClienteGuardando) return;
   var id = parseInt(document.getElementById('mcc-id').value, 10) || null;
   var nombre = (document.getElementById('mcc-nombre').value || '').trim();
-  var dias = parseInt(document.getElementById('mcc-dias').value, 10);
+  var dias = diasCreditoCapturados('mcc-dias');
   if (!nombre) { toast('Escribe el nombre de la cafetería', true); return; }
   if (!Number.isInteger(dias) || dias < 0 || dias > 60) { toast('Días de crédito inválidos', true); return; }
   var duplicada = _cafClientes.find(function(cliente) {
@@ -8554,27 +8584,37 @@ function guardarCafeteriaCatalogo() {
     telefono: (document.getElementById('mcc-telefono').value || '').trim() || null,
     dias_credito: dias
   };
-  var btn = document.getElementById('mcc-guardar');
+  var btn = document.getElementById('mcc-guardar'), version = _versionSesion;
   _cafClienteGuardando = true;
   if (btn) btn.disabled = true;
   api(id ? 'PUT' : 'POST', id ? '/cafeteria/clientes/' + id : '/cafeteria/clientes', body).then(function(cliente) {
+    if (version !== _versionSesion) return;
     cerrarModal('modal-cafeteria-cliente');
     toast(id ? 'Cafetería actualizada' : 'Cafetería registrada');
     return cargarCafeteriaClientes(cliente.id);
   }).catch(function(e) {
-    toast(e.message || 'No se pudo guardar la cafetería', true);
+    if (version === _versionSesion) toast(e.message || 'No se pudo guardar la cafetería', true);
   }).finally(function() {
+    if (version !== _versionSesion) return;
     _cafClienteGuardando = false;
     if (btn) btn.disabled = false;
   });
 }
 
+function diasCreditoCapturados(campo) {
+  var valor = document.getElementById(campo || 'caf-dias').value.trim();
+  return /^\d+$/.test(valor) && Number(valor) <= 60 ? Number(valor) : null;
+}
+
 function actualizarCreditoCafeteria() {
-  var diasEl = document.getElementById('caf-dias');
   var creditoEl = document.getElementById('caf-credito-label');
   var vencEl = document.getElementById('caf-vencimiento-label');
-  var dias = Math.max(0, Math.min(60, parseInt((diasEl && diasEl.value) || '0', 10) || 0));
-  if (diasEl && String(diasEl.value) !== String(dias)) diasEl.value = dias;
+  var dias = diasCreditoCapturados();
+  if (dias == null) {
+    if (creditoEl) creditoEl.textContent = 'Escribe entre 0 y 60 días enteros';
+    if (vencEl) vencEl.textContent = '';
+    return;
+  }
   if (creditoEl) creditoEl.textContent = dias === 1 ? 'Cr\u00e9dito 1 d\u00eda' : 'Cr\u00e9dito ' + dias + ' d\u00edas';
   if (vencEl) {
     var entrega = document.getElementById('caf-fecha-entrega');
@@ -8653,6 +8693,8 @@ function toggleCafFacturaIva() {
 }
 
 function cafRen() {
+  var atajo = document.getElementById('caf-ver-cuenta');
+  if (atajo) atajo.textContent = cafCart.length ? 'Cuenta · $' + fmt(cafTotals().total) : 'Ver cuenta';
   var list = document.getElementById('caf-items');
   var sum = document.getElementById('caf-sum');
   if (!list || !sum) return;
@@ -8682,6 +8724,8 @@ function cafRen() {
 }
 
 function cafClear() {
+  _cafEntregaPendiente = null;
+  mensajeEntregaCafeteria('');
   cafCart = [];
   _cafFacturaIvaActiva = false;
   _cafIdempotencyKey = null;
@@ -8733,25 +8777,26 @@ function metodoPagoCafeteria(metodo) {
 }
 
 function registrarCafeteria() {
-  if (_cafEnProceso) { toast('Entrega en proceso, espera un momento'); return; }
-  if (!cafCart.length) { toast('Agrega productos', true); return; }
-  var cafeId = parseInt(document.getElementById('caf-cliente-id').value, 10);
-  var cliente = cafeteriaCatalogoPorId(cafeId);
-  if (!cliente) { toast('Selecciona una cafeter\u00eda registrada', true); return; }
-  var diasCredito = parseInt(document.getElementById('caf-dias').value, 10);
-  if (isNaN(diasCredito) || diasCredito < 0 || diasCredito > 60) { toast('D\u00edas de cr\u00e9dito inv\u00e1lidos', true); return; }
+  if (_cafEnProceso || (window._permisos || {}).cafeteria !== 'editar') return;
+  if (_cafEntregaPendiente) return enviarEntregaCafeteria(_cafEntregaPendiente);
+  if (!cafCart.length) return mensajeEntregaCafeteria('Agrega al menos un producto.');
+  var cliente = cafeteriaCatalogoPorId(document.getElementById('caf-cliente-id').value);
+  if (!cliente) return mensajeEntregaCafeteria('Selecciona una cafetería registrada.');
+  var diasCredito = diasCreditoCapturados();
+  if (diasCredito == null) return mensajeEntregaCafeteria('Usa de 0 a 60 días enteros de crédito.');
   var totalCuenta = cafTotals().total;
-  var pagoInicial = parseFloat(document.getElementById('caf-pago-inicial').value) || 0;
-  if (pagoInicial < 0 || pagoInicial > totalCuenta) { toast('Pago inicial inv\u00e1lido', true); return; }
+  var pagoInicial = centavosCobro('caf-pago-inicial');
+  if (!Number.isSafeInteger(pagoInicial) || pagoInicial > Math.round(totalCuenta * 100)) {
+    return mensajeEntregaCafeteria('Revisa el pago inicial. Usa hasta dos decimales y no excedas el total.');
+  }
   var fechaEntrega = document.getElementById('caf-fecha-entrega').value;
   var fechaPago = document.getElementById('caf-fecha-pago-inicial').value;
   if (!fechaEntrega || fechaEntrega > fechaHoyISO() || (pagoInicial > 0 && (!fechaPago || fechaPago > fechaHoyISO()))) {
-    toast('Revisa las fechas de entrega y pago', true); return;
+    return mensajeEntregaCafeteria('Revisa las fechas de entrega y pago.');
   }
-  _cafEnProceso = true;
   if (!_cafIdempotencyKey) _cafIdempotencyKey = nuevaClaveIdempotencia('cafeteria');
   var pago = mapPagoCafeteria();
-  var body = {
+  return enviarEntregaCafeteria({
     idempotency_key: _cafIdempotencyKey,
     cafeteria_id: cliente.id,
     cafeteria_nombre: cliente.nombre,
@@ -8759,26 +8804,114 @@ function registrarCafeteria() {
     telefono: (document.getElementById('caf-tel').value || '').trim() || null,
     dias_credito: diasCredito,
     notas: (document.getElementById('caf-notas').value || '').trim() || null,
-    pago_inicial: pagoInicial,
+    pago_inicial: pagoInicial / 100,
     fecha_entrega: fechaEntrega,
     fecha_pago_inicial: pagoInicial > 0 ? fechaPago : null,
     metodo_pago: pago.metodo_pago,
     terminal: pago.terminal,
     iva_factura_tasa: _cafFacturaIvaActiva ? POS_FACTURA_IVA_TASA : 0,
-    detalles: cafCart.map(function(c) { return {producto_id: c.id, cantidad: Math.max(1, parseInt(c.q, 10) || 1)}; })
-  };
-  api('POST', '/cafeteria/ventas', body).then(function(v) {
-    toast('Entrega ' + v.folio + ' registrada');
+    total_esperado: totalCuenta,
+    detalles: cafCart.map(function(c) { return {producto_id:c.id, cantidad:c.q, precio_esperado:c.p}; })
+  });
+}
+
+function mensajeEntregaCafeteria(mensaje, revisar) {
+  document.getElementById('caf-entrega-error').textContent = mensaje;
+  document.getElementById('caf-revisar-precio').hidden = !revisar;
+}
+
+function bloquearEntregaCafeteria(ocupada) {
+  _cafEnProceso = ocupada;
+  var boton = document.getElementById('caf-registrar');
+  boton.disabled = ocupada || (window._permisos || {}).cafeteria !== 'editar';
+  boton.textContent = ocupada ? 'Espera un momento…' : _cafEntregaPendiente ? 'Reintentar la misma entrega' : 'Registrar entrega';
+  document.getElementById('caf-revisar-precio').disabled = ocupada;
+  document.getElementById('caf-limpiar').disabled = ocupada;
+  document.getElementById('caf-datos').inert = ocupada || !!_cafEntregaPendiente;
+  document.getElementById('caf-catalogo').inert = ocupada || !!_cafEntregaPendiente;
+}
+
+function reiniciarEntregaCafeteria() {
+  _cafClientesSeq++;
+  _cafClientes = [];
+  _cafClienteGuardando = false;
+  document.getElementById('mcc-guardar').disabled = false;
+  ['modal-cafeteria-cliente', 'modal-caf-pago'].forEach(function(id) { document.getElementById(id).classList.remove('on'); });
+  ['caf-ventas','caf-products','caf-cliente-id','caf-filtro-cliente','caf-semana','caf-mes'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = '';
+  });
+  cafClear();
+  bloquearEntregaCafeteria(false);
+}
+
+async function limpiarEntregaCafeteria() {
+  var version = _versionSesion;
+  if (_cafEnProceso) return;
+  if (_cafEntregaPendiente && !await confirmarAccion({
+    title:'Entrega sin confirmar', message:'¿Ya revisaste las entregas registradas?',
+    detail:'Limpiar solo descarta la captura. Si ya se guardó, no la vuelvas a registrar.',
+    acceptText:'Descartar captura', cancelText:'Volver'
+  })) return;
+  if (version !== _versionSesion || _cafEnProceso) return;
+  cafClear();
+  bloquearEntregaCafeteria(false);
+}
+
+async function enviarEntregaCafeteria(body) {
+  var version = _versionSesion, registrada = false;
+  bloquearEntregaCafeteria(true);
+  mensajeEntregaCafeteria('');
+  try {
+    var entrega = await api('POST', '/cafeteria/ventas', body, false, null, version);
+    if (version !== _versionSesion) return;
+    registrada = true;
     cafClear();
+    toast('Entrega ' + entrega.folio + ' registrada');
     cargarCafeteriaProductos();
     cargarCafeteriaClientes();
-    cargarClientesCobranzaCafeteria().then(function(ok) { if (ok) cargarCafeteriaVentas(); });
+    cargarClientesCobranzaCafeteria().then(function(ok) { if (ok && version === _versionSesion) cargarCafeteriaVentas(); });
     cargarCafeteriaReportes();
-    _cafEnProceso = false;
-  }).catch(function(e) {
-    _cafEnProceso = false;
-    toast(e.message || 'Error al registrar cafeter\u00eda', true);
-  });
+  } catch (e) {
+    if (version !== _versionSesion) return;
+    if (registrada) {
+      mensajeEntregaCafeteria('Entrega registrada. Actualiza las cuentas antes de continuar.');
+    } else if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+      _cafEntregaPendiente = null;
+      _cafIdempotencyKey = null;
+      mensajeEntregaCafeteria(e.status === 422 ? 'Revisa los datos de la entrega.' : e.message, e.status === 409);
+    } else {
+      _cafEntregaPendiente = body;
+      mensajeEntregaCafeteria('No se confirmó la entrega. Reintenta con los mismos datos para evitar duplicados.');
+    }
+  } finally {
+    if (version === _versionSesion) bloquearEntregaCafeteria(false);
+  }
+}
+
+async function revisarPreciosCafeteria() {
+  if (_cafEnProceso || _cafEntregaPendiente) return;
+  var version = _versionSesion;
+  bloquearEntregaCafeteria(true);
+  try {
+    apiCacheInvalidate('/punto-de-venta/catalogo');
+    var productos = await apiLecturaRecuperable('/punto-de-venta/catalogo');
+    if (version !== _versionSesion) return;
+    var porId = new Map(productos.filter(function(p) { return p.activo; }).map(function(p) { return [p.id,p]; }));
+    var actual = cafCart.map(function(item) {
+      var p = porId.get(item.id);
+      if (!p || precioCafeteriaProducto(p) <= 0) throw new Error('Retira ' + item.n + ' y revisa su disponibilidad.');
+      return {id:item.id, n:p.nombre, q:item.q, p:precioCafeteriaProducto(p)};
+    });
+    renderCafeteriaProductos(productos);
+    cafCart = actual;
+    cafRen();
+    mensajeEntregaCafeteria('Nuevo total $' + fmt(cafTotals().total) + '. Revisa los importes antes de registrar la entrega.');
+  } catch (e) {
+    if (version === _versionSesion) mensajeEntregaCafeteria(e.message || 'No se pudo consultar el catálogo.', true);
+  } finally {
+    if (version === _versionSesion) bloquearEntregaCafeteria(false);
+  }
 }
 
 function cargarCafeteriaVentas() {
@@ -9004,7 +9137,7 @@ function renderCafeteriaVentas(items) {
       h += '<button class="cobrar" onclick="pagarCafeteria(' + v.id + ',true)">Liquidar</button>';
     }
     if (String(v.estado).toLowerCase() !== 'cancelada' && (window._permisos || {}).cafeteria === 'editar') {
-      h += '<button class="limpiar caf-cancel" onclick="cancelarCafeteria(' + v.id + ',' + jsArg(v.folio) + ')">Cancelar</button>';
+      h += '<button type="button" class="limpiar caf-cancel" data-folio="' + escHtml(v.folio) + '" onclick="cancelarCafeteria(' + v.id + ',this.dataset.folio)">Cancelar</button>';
     }
     h += '</div></div></div>';
   }
@@ -9052,9 +9185,9 @@ async function guardarPagoCafeteria() {
   var context = _cafPagoContext;
   if (!context || _cafPagoGuardando || context.version !== _versionSesion) return;
   if (!context.body) {
-    var monto = Number(document.getElementById('caf-pago-monto').value);
+    var monto = centavosCobro('caf-pago-monto') / 100;
     var fecha = document.getElementById('caf-pago-fecha').value;
-    if (!isFinite(monto) || monto <= 0 || monto > context.saldo) { toast('El monto debe ser mayor a cero y no exceder el saldo', true); return; }
+    if (!isFinite(monto) || monto <= 0 || monto > context.saldo) { toast('Usa hasta dos decimales y un monto mayor a cero que no exceda el saldo', true); return; }
     if (!fecha || fecha > fechaHoyISO()) { toast('Revisa la fecha de pago', true); return; }
     var metodo = metodoPagoCafeteria(document.getElementById('caf-pago-metodo').value);
     context.body = {idempotency_key:context.key, monto:monto, fecha_pago:fecha,
@@ -9097,18 +9230,19 @@ async function guardarPagoCafeteria() {
 }
 
 async function cancelarCafeteria(id, folio) {
+  var version = _versionSesion;
   var motivo = await solicitarEntrada({
     title: 'Cancelar entrega',
-    message: 'Escribe el motivo de cancelacion.',
-    detail: 'Se devolvera inventario y quedara en auditoria.',
+    message: 'Escribe el motivo de cancelación.',
+    detail: 'Se devolverá el inventario y quedará registro en la auditoría.',
     label: 'Motivo',
     placeholder: 'Entrega duplicada, error de captura...',
     acceptText: 'Continuar',
     tone: 'danger'
   });
-  if (motivo == null) return;
+  if (motivo == null || version !== _versionSesion) return;
   motivo = motivo.trim();
-  if (motivo.length < 5) { toast('Escribe un motivo mas claro', true); return; }
+  if (motivo.length < 5) { toast('Escribe un motivo más claro', true); return; }
   var ok = await confirmarAccion({
     title: 'Cancelar entrega',
     message: '¿Cancelar entrega ' + folio + '?',
@@ -9116,13 +9250,14 @@ async function cancelarCafeteria(id, folio) {
     acceptText: 'Cancelar entrega',
     tone: 'danger'
   });
-  if (!ok) return;
-  apiCritica('POST', '/cafeteria/ventas/' + id + '/cancelar', {motivo: motivo}, 'cancelar venta de cafetería', motivo).then(function() {
+  if (!ok || version !== _versionSesion) return;
+  return apiCritica('POST', '/cafeteria/ventas/' + id + '/cancelar', {motivo: motivo}, 'cancelar venta de cafetería', motivo).then(function() {
+    if (version !== _versionSesion) return;
     toast('Entrega cancelada');
     cargarCafeteriaProductos();
     cargarCafeteriaVentas();
     cargarCafeteriaReportes();
-  }).catch(function(e) { toast(e.message || 'Error al cancelar', true); });
+  }).catch(function(e) { if (version === _versionSesion) toast(e.message || 'Error al cancelar', true); });
 }
 
 function cargarCafeteriaReportes() {
