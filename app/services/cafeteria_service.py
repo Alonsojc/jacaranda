@@ -67,12 +67,14 @@ def _generar_folio(db: Session) -> str:
     return f"CAF-{numero:08d}"
 
 
-def listar_cafeterias(db: Session, q: str | None = None, limit: int = 200) -> list[CafeteriaCliente]:
+def listar_cafeterias(
+    db: Session, q: str | None = None, limit: int = 200, skip: int = 0,
+) -> list[CafeteriaCliente]:
     query = db.query(CafeteriaCliente).filter(CafeteriaCliente.activo.is_(True))
     if q:
         like = f"%{q.strip()}%"
         query = query.filter(CafeteriaCliente.nombre.ilike(like))
-    return query.order_by(CafeteriaCliente.nombre).limit(limit).all()
+    return query.order_by(CafeteriaCliente.nombre, CafeteriaCliente.id).offset(skip).limit(limit).all()
 
 
 def _buscar_cafeteria_por_nombre(db: Session, nombre: str) -> CafeteriaCliente | None:

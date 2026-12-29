@@ -74,6 +74,16 @@ def actualizar_ingrediente(db: Session, id: int, data: IngredienteUpdate) -> Ing
     return ingrediente
 
 
+def existencias_tablero(db: Session) -> dict:
+    """Todos los artículos activos, sin fotos, fichas ni datos de proveedores."""
+    def existencias(modelo):
+        return db.query(
+            modelo.id, modelo.nombre, modelo.unidad_medida, modelo.stock_actual, modelo.stock_minimo,
+        ).filter(modelo.activo.is_(True)).order_by(modelo.nombre, modelo.id).all()
+
+    return {"productos": existencias(Producto), "ingredientes": existencias(Ingrediente)}
+
+
 def listar_ingredientes(
     db: Session,
     solo_activos: bool = True,
@@ -86,7 +96,7 @@ def listar_ingredientes(
         query = query.filter(Ingrediente.activo.is_(False))
     elif solo_activos:
         query = query.filter(Ingrediente.activo.is_(True))
-    return query.offset(skip).limit(limit).all()
+    return query.order_by(Ingrediente.id).offset(skip).limit(limit).all()
 
 
 def listar_empaques(db: Session, solo_activos: bool = True):
@@ -657,7 +667,7 @@ def listar_productos(
         query = query.filter(
             Producto.nombre.ilike(f"%{q}%") | Producto.codigo.ilike(f"%{q}%")
         )
-    return query.order_by(Producto.nombre).offset(skip).limit(limit).all()
+    return query.order_by(Producto.nombre, Producto.id).offset(skip).limit(limit).all()
 
 
 def obtener_producto(db: Session, id: int) -> Producto:

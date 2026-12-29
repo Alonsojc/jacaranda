@@ -153,3 +153,21 @@ def test_pedidos_concurrentes_respetan_ultimo_cupo_y_avisan_una_vez(sesiones, mo
     with sesiones() as db:
         unico = db.query(Pedido).one()
         assert {pid for pid, _ in resultados if pid is not None} == {unico.id}
+
+
+def test_alertas_comparan_instantes_sin_perder_el_huso_de_postgres(sesiones):
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import text
+
+    from app.services.alertas_service import alertas_consolidadas
+
+    ahora = datetime.now(timezone.utc)
+    with sesiones.begin() as db:
+        db.execute(text("SET LOCAL TIME ZONE 'America/Mexico_City'"))
+        for minutos in (5, 125):
+            db.add(Pedido(folio=f"P-{minutos}", cliente_nombre=str(minutos), fecha_entrega=operation_today(),
+                          creado_en=ahora - timedelta(minutes=minutos)))
+        db.flush()
+        pendientes = alertas_consolidadas(db)["pedidos_pendientes"]
+        assert {p["cliente"]: p["severidad"] for p in pendientes} == {"5": "media", "125": "alta"}

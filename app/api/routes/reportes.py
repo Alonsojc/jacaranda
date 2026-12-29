@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.time_utils import operation_today
 from app.services import pdf_service, backup_service
 from app.core.database import get_db
-from app.core.dependencies import require_admin_financials, require_permission, require_role
+from app.core.dependencies import disabled_modules, require_admin_financials, require_permission, require_role
 from app.models.usuario import Usuario, RolUsuario
 from app.schemas.venta import CanalVenta
 from app.services import reportes_service as svc
@@ -36,7 +36,13 @@ def dashboard(
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("dash", "ver")),
 ):
-    return svc.dashboard_resumen(db)
+    permisos = _user.permisos_modulos or {}
+    desactivados = disabled_modules()
+    ver_canceladas = all(
+        permisos.get(modulo) in {"ver", "editar"} and modulo not in desactivados
+        for modulo in ("pos", "corte")
+    )
+    return svc.dashboard_resumen(db, incluir_canceladas=ver_canceladas)
 
 
 @router.get("/gastos-hoy")

@@ -19,11 +19,19 @@ from app.schemas.inventario import (
     ProductoCreate, ProductoUpdate, ProductoResponse,
     MovimientoCreate, MovimientoResponse,
     CompraProductosCreate, CompraProductosResponse,
-    LoteCreate, LoteResponse,
+    LoteCreate, LoteResponse, ExistenciasTablero,
 )
 from app.services import inventario_service as svc
 
 router = APIRouter()
+
+
+@router.get("/existencias", response_model=ExistenciasTablero)
+def existencias_tablero(
+    db: Session = Depends(get_db),
+    _user: Usuario = Depends(require_permission("inv", "ver")),
+):
+    return svc.existencias_tablero(db)
 
 
 # --- Categorías ---
@@ -62,7 +70,7 @@ def crear_ingrediente(
 
 
 @router.get("/ingredientes", response_model=list[IngredienteResponse])
-def listar_ingredientes(skip: int = Query(default=0, ge=0), limit: int = Query(default=100, le=500), db: Session = Depends(get_db), _user: Usuario = Depends(require_permission("inv", "ver"))):
+def listar_ingredientes(skip: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db), _user: Usuario = Depends(require_permission("inv", "ver"))):
     return svc.listar_ingredientes(db, skip=skip, limit=limit)
 
 
@@ -90,7 +98,7 @@ def crear_empaque(
 @router.get("/ingredientes/inactivos", response_model=list[IngredienteResponse])
 def listar_ingredientes_inactivos(
     skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=100, le=500),
+    limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("papelera", "ver")),
 ):
@@ -295,7 +303,7 @@ def crear_producto(
 def listar_productos(
     q: str | None = Query(None, description="Buscar por nombre o código"),
     skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=200, le=500),
+    limit: int = Query(default=200, ge=1, le=500),
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("inv", "ver")),
 ):
@@ -344,7 +352,7 @@ def registrar_compra_productos(
 def listar_productos_inactivos(
     q: str | None = Query(None, description="Buscar por nombre o código"),
     skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=200, le=500),
+    limit: int = Query(default=200, ge=1, le=500),
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("papelera", "ver")),
 ):

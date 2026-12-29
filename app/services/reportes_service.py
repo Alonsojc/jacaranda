@@ -506,55 +506,34 @@ def reporte_productos_mas_vendidos(
     ]
 
 
-def dashboard_resumen(db: Session) -> dict:
-    """Resumen ejecutivo para el dashboard principal."""
+def dashboard_resumen(db: Session, *, incluir_canceladas: bool = False) -> dict:
+    """Indicadores del tablero sobre el mismo corte y sin descargar tickets."""
     hoy = _hoy_operacion()
     inicio_hoy, fin_hoy = operation_period_bounds(hoy, hoy)
-    inicio_7_dias, fin_7_dias = operation_period_bounds(hoy - timedelta(days=6), hoy)
+    inicio_7_dias, _ = operation_period_bounds(hoy - timedelta(days=6), hoy)
+    hoy_local = Venta.fecha >= inicio_hoy
+    completada = Venta.estado == EstadoVenta.COMPLETADA
+    resumen = db.query(
+        func.sum(Venta.total).filter(hoy_local, completada).label("ventas_hoy"),
+        func.count(Venta.id).filter(hoy_local, completada).label("tickets_hoy"),
+        func.count(Venta.id).filter(hoy_local, Venta.estado == EstadoVenta.CANCELADA).label("canceladas_hoy"),
+        func.sum(Venta.total).filter(completada).label("total_semana"),
+        func.count(Venta.id).filter(completada).label("tickets_semana"),
+    ).filter(Venta.fecha.between(inicio_7_dias, fin_hoy)).one()
 
-    # Ventas del día
-    ventas_hoy = db.query(func.sum(Venta.total)).filter(
-        and_(
-            Venta.fecha >= inicio_hoy,
-            Venta.fecha <= fin_hoy,
-            Venta.estado == EstadoVenta.COMPLETADA,
-        )
-    ).scalar() or Decimal("0")
-
-    num_ventas_hoy = db.query(func.count(Venta.id)).filter(
-        and_(
-            Venta.fecha >= inicio_hoy,
-            Venta.fecha <= fin_hoy,
-            Venta.estado == EstadoVenta.COMPLETADA,
-        )
-    ).scalar() or 0
-
-    # El KPI visible del dashboard no debe depender de una consulta diferida:
-    # en un día sin ventas, el promedio de hoy es cero aunque haya ventas en
-    # los seis días anteriores.
-    promedio_7_dias = db.query(
-        func.sum(Venta.total).label("total"),
-        func.count(Venta.id).label("cantidad"),
-    ).filter(
-        and_(
-            Venta.fecha >= inicio_7_dias,
-            Venta.fecha <= fin_7_dias,
-            Venta.estado == EstadoVenta.COMPLETADA,
-        )
-    ).first()
-    total_7_dias = promedio_7_dias.total if promedio_7_dias else Decimal("0")
-    cantidad_7_dias = promedio_7_dias.cantidad if promedio_7_dias else 0
-
-    return {
+    resultado = {
         "fecha": hoy.isoformat(),
         "ventas_hoy": {
-            "total": float(ventas_hoy),
-            "numero_ventas": num_ventas_hoy,
+            "total": float(resumen.ventas_hoy or 0),
+            "numero_ventas": resumen.tickets_hoy,
         },
         "ticket_promedio_7_dias": round(
-            float(total_7_dias / cantidad_7_dias), 2
-        ) if cantidad_7_dias else 0,
+            float(resumen.total_semana / resumen.tickets_semana), 2
+        ) if resumen.tickets_semana else 0,
     }
+    if incluir_canceladas:
+        resultado["canceladas_hoy"] = resumen.canceladas_hoy
+    return resultado
 
 
 def reporte_margenes_producto(db: Session) -> list[dict]:

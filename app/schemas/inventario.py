@@ -9,6 +9,21 @@ from app.models.inventario import (
 )
 
 
+class ExistenciaResponse(BaseModel):
+    id: int
+    nombre: str
+    unidad_medida: UnidadMedida
+    stock_actual: Decimal
+    stock_minimo: Decimal
+
+    model_config = {"from_attributes": True}
+
+
+class ExistenciasTablero(BaseModel):
+    productos: list[ExistenciaResponse]
+    ingredientes: list[ExistenciaResponse]
+
+
 # --- Categorías ---
 
 class CategoriaCreate(BaseModel):

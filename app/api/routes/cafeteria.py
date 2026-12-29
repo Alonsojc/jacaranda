@@ -41,10 +41,11 @@ def _http_error(exc: ValueError) -> HTTPException:
 def listar_clientes_cafeteria(
     q: str | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=500),
+    skip: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("cafeteria", "ver")),
 ):
-    return svc.listar_cafeterias(db, q=q, limit=limit)
+    return svc.listar_cafeterias(db, q=q, limit=limit, skip=skip)
 
 
 @router.post("/clientes", response_model=CafeteriaClienteResponse, status_code=201)
