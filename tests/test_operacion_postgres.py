@@ -19,10 +19,10 @@ from app.models.cafeteria import CafeteriaCliente
 from app.models.inventario import Ingrediente, MovimientoInventario, Producto, UnidadMedida
 from app.models.pedido import Pedido
 from app.models.usuario import Usuario
-from app.models.venta import Venta
+from app.models.venta import CorteCaja, Venta
 from app.schemas.cafeteria import CafeteriaVentaCreate, PagoCafeteriaCreate
 from app.schemas.pedido import PedidoCreate
-from app.schemas.venta import VentaCreate
+from app.schemas.venta import CorteCajaCreate, VentaCreate
 from app.services import cafeteria_service, pedido_service, venta_service
 
 
@@ -82,6 +82,35 @@ def test_reintentar_venta_en_dos_cajas_solo_descuenta_una_vez(sesiones):
         assert db.query(MovimientoInventario).count() == 4
         assert [db.get(Producto, pid).stock_actual for pid in [1, 2]] == [98, 99]
         assert db.get(Ingrediente, 1).stock_actual == 97
+
+
+def test_corte_revalida_tras_esperar_una_venta_de_otra_caja(sesiones):
+    with sesiones() as db:
+        previo = venta_service.vista_corte_caja(db)["resumen"]
+    cierre = CorteCajaCreate(
+        turno_esperado={"fecha": previo["fecha"], "numero": previo["siguiente_turno"], "totales": previo},
+        fondo_inicial=200, efectivo_real=200, fondo_entregado=150, recibido_por="Prueba", retiros=50,
+    )
+
+    def cerrar_y_cobrar(barrera, indice):
+        with sesiones() as db:
+            if indice == 0:
+                # La venta tiene el turno cuando la segunda sesión intenta cerrarlo.
+                venta_service.bloquear_dia_caja(db, operation_today())
+                barrera.wait()
+                return venta_service.procesar_venta(db, VentaCreate(
+                    metodo_pago="03", monto_recibido=10, detalles=[{"producto_id": 1, "cantidad": 1}],
+                ), 1).total
+            barrera.wait()
+            with pytest.raises(venta_service.TurnoCambiado, match="totales"):
+                venta_service.realizar_corte_caja(db, cierre, 1)
+            return None
+
+    assert simultaneas(cerrar_y_cobrar) == [10, None]
+    with sesiones() as db:
+        assert db.query(CorteCaja).count() == 0
+        assert db.query(Venta).count() == 1
+        assert db.query(LogAuditoria).filter_by(entidad="corte_caja").count() == 0
 
 
 def venta_cafe(sesiones):

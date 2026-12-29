@@ -1331,6 +1331,12 @@ def realizar_corte_caja(db: Session, data: CorteCajaCreate, usuario_id: int) -> 
     turno = data.turno_esperado
     if turno and (turno.fecha != dia or turno.numero != totales["siguiente_turno"]):
         raise TurnoCambiado("El turno cambió. Revisa el historial de cortes antes de contar de nuevo.")
+    if turno and turno.totales is not None:
+        # Una venta o cancelación en otra caja puede cambiar los totales sin
+        # cambiar el número del turno. Comparar bajo el mismo bloqueo del día.
+        actual = resumen_corte_caja(db, dia, totales=totales)
+        if any(actual[k] != v for k, v in turno.totales.model_dump().items()):
+            raise TurnoCambiado("Cambiaron los totales del turno. Revisa las ventas antes de cerrar la caja.")
     if totales["cobros_pendientes"]:
         raise ValueError("Hay cobros CLIP pendientes de resolver. Consulta el intento original antes de cerrar caja")
 

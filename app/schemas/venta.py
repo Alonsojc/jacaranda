@@ -212,15 +212,32 @@ class TicketResponse(BaseModel):
 
 # --- Corte de caja ---
 
+ImporteCaja = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
+
+
+class TotalesTurno(BaseModel):
+    """Importes y conteos visibles al comenzar el arqueo."""
+
+    total_ventas_efectivo: ImporteCaja
+    total_ventas_tarjeta: ImporteCaja
+    total_ventas_transferencia: ImporteCaja
+    total_ventas_clip: ImporteCaja
+    total_ventas_bbva: ImporteCaja
+    total_ventas: ImporteCaja
+    numero_ventas: int = Field(ge=0, strict=True)
+    numero_cancelaciones: int = Field(ge=0, strict=True)
+
+
 class TurnoCorte(BaseModel):
     fecha: date
     numero: int = Field(ge=1)
+    totales: TotalesTurno | None = None
 
 
 class CorteCajaCreate(BaseModel):
     turno_esperado: TurnoCorte | None = None
-    fondo_inicial: Decimal = Field(..., ge=0)
-    efectivo_real: Decimal = Field(..., ge=0)
+    fondo_inicial: ImporteCaja
+    efectivo_real: ImporteCaja
     retiros: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
     fondo_entregado: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     recibido_por: str | None = Field(default=None, max_length=150)
@@ -229,8 +246,8 @@ class CorteCajaCreate(BaseModel):
 
 
 class CorteCajaUpdate(BaseModel):
-    fondo_inicial: Decimal = Field(..., ge=0)
-    efectivo_real: Decimal = Field(..., ge=0)
+    fondo_inicial: ImporteCaja
+    efectivo_real: ImporteCaja
     retiros: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
     fondo_entregado: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     recibido_por: str | None = Field(default=None, max_length=150)
