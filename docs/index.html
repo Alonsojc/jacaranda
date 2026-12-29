@@ -632,6 +632,8 @@ button.ped-cal-item:hover,button.ped-cal-item:focus-visible{background:#f1e3dd}
 .mn-item{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;min-width:58px;min-height:54px;text-decoration:none;color:var(--mut);font-size:.72rem;line-height:1.15;padding:.25rem .3rem;cursor:pointer;transition:color .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none}
 .mn-item.on{color:var(--v)}
 .mn-icon{font-size:1.38rem;line-height:1.25}
+.mn-item[data-pg="ped"] .mn-icon{position:relative}
+#ped-badge-movil{display:none;position:absolute;top:-3px;left:66%;min-width:17px;border:1px solid #fff;border-radius:10px;background:#a93c2e;color:#fff;padding:1px 4px;text-align:center;font:700 10px/13px system-ui}
 .mn-label{font-weight:500;white-space:nowrap}
 .mobile-menu{display:none;position:fixed;inset:0;z-index:70}
 .mobile-menu.on{display:block}
@@ -2698,7 +2700,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
 <div class="mobile-nav" id="mobile-nav" role="navigation" aria-label="Navegaci&oacute;n m&oacute;vil">
 <a onclick="abrirPuntoVenta()" data-pg="pos" class="mn-item sales-nav-link"><span class="mn-icon">&#128179;</span><span class="mn-label">Venta</span></a>
 <a onclick="irInicio()" data-pg="dash" class="mn-item on"><span class="mn-icon">&#127968;</span><span class="mn-label">Dashboard</span></a>
-<a onclick="go('ped')" data-pg="ped" class="mn-item"><span class="mn-icon">&#128203;</span><span class="mn-label">Pedidos</span></a>
+<a onclick="go('ped')" data-pg="ped" class="mn-item"><span class="mn-icon">&#128203;<span id="ped-badge-movil"></span></span><span class="mn-label">Pedidos</span></a>
 <a onclick="go('inv')" data-pg="inv" class="mn-item"><span class="mn-icon">&#128230;</span><span class="mn-label">Inventario</span></a>
 <a onclick="abrirMobileMenu(event);return false" class="mn-item"><span class="mn-icon">&#9776;</span><span class="mn-label">M&aacute;s</span></a>
 </div>
@@ -3876,7 +3878,7 @@ function invalidarTareasSesion() {
   document.getElementById('hv-resumen').style.display = 'none';
   document.getElementById('hv-paginacion').textContent = '';
   document.getElementById('ped-paginacion').textContent = '';
-  _pedidosConocidos = {};
+  detenerPollPedidos();
   document.getElementById('ped-list').textContent = '';
   document.getElementById('ped-cal-content').textContent = '';
   document.getElementById('ped-reservas').innerHTML = '';
@@ -9742,6 +9744,7 @@ function guardarPed() {
   crearPedidoServidor(pedido).then(function(p) {
     if (!sesionColasVigente(versionPedido, tokenPedido)) return;
     guardarContactoPedido(nom, telPedido);
+    registrarPedidosConocidos([p], false);
     toast('Pedido ' + p.folio + ' guardado para ' + nom);
     document.getElementById('modal-ped').classList.remove('on');
     _pedidoEnProceso = false;
@@ -9762,6 +9765,7 @@ function guardarPed() {
         limpiarNuevoPedido();
         renderPedidos();
         if (_calPedVisible) renderCalPed();
+        actualizarIndicadorPedidos();
         toast('Pedido guardado pendiente de sincronizar para ' + nom, true);
       }).catch(function() {
         if (!sesionColasVigente(versionPedido, tokenPedido)) {
@@ -9905,16 +9909,11 @@ function cargarPedidos(opciones) {
     }
     _pedidosCache = pedidos;
     _pedResumen = resultado;
-    registrarPedidosConocidos(pedidos, false);
+    actualizarIndicadorPedidos(resultado.activos);
     if (_pedidosPendientes.length) sincronizarPedidosPendientes(true);
     renderPedidos();
     if (!filtrado) cargarReservasPedidos();
     renderPaginador('ped-paginacion', resultado.total, resultado.pagina, resultado.limite, 'paginaPedidos');
-    // Update badge
-    var pendientes = resultado.activos + _pedidosPendientes.length;
-    var badge = document.getElementById('ped-badge');
-    if (pendientes > 0) { badge.textContent = pendientes; badge.style.display = 'inline-block'; }
-    else { badge.style.display = 'none'; }
     if (estado) { estado.textContent = ''; estado.hidden = true; }
     return true;
   }).catch(function() {
@@ -9927,6 +9926,17 @@ function cargarPedidos(opciones) {
     }
     return false;
   }).finally(function() { if (seq === _pedCargaSeq) _pedCargando = false; });
+}
+
+var _pedActivos = 0;
+function actualizarIndicadorPedidos(activos) {
+  if (activos != null) _pedActivos = Number(activos) || 0;
+  var total = _pedActivos + _pedidosPendientes.length;
+  ['ped-badge', 'ped-badge-movil'].forEach(function(id) {
+    var badge = document.getElementById(id);
+    badge.textContent = total ? String(total) : '';
+    badge.style.display = total ? 'inline-block' : 'none';
+  });
 }
 
 function cargarReservasPedidos() {
@@ -10137,6 +10147,7 @@ function borrarPedidoLocal(localId) {
       guardarPedidosPendientes();
       renderPedidos();
       if (_calPedVisible) renderCalPed();
+      actualizarIndicadorPedidos();
       toast('Pedido pendiente borrado');
     }, 30000);
   }).catch(function() {
@@ -10584,12 +10595,7 @@ function registrarFCMPush(manual) {
           messaging.onMessage(function(payload) {
             var data = (payload && payload.data) || {};
             if (data.tipo === 'nuevo_pedido') {
-              alertarPedidoNuevo({
-                pedido_id: data.pedido_id,
-                folio: data.folio,
-                cliente: data.cliente || ''
-              });
-              cargarPedidos();
+              recibirAvisoPedido(data);
             }
           });
         }
@@ -15333,33 +15339,79 @@ var _chartWeekSeq = 0;
 var _userRole = 'ADMINISTRADOR';
 
 // ─── Pedidos polling (nuevos pedidos) ────────────────────────────
-var _pedidoCount = 0;
 var _pedidoPollInterval = null;
-var _pedidoPollLast = 0;
-var _pedidoPollFailures = 0;
+var _pedidoPoll = null;
+
+function detenerPollPedidos() {
+  if (_pedidoPollInterval) clearInterval(_pedidoPollInterval);
+  _pedidoPollInterval = null;
+  _pedidoPoll = null;
+  _pedidosConocidos = {};
+  _pedActivos = 0;
+  ['ped-badge', 'ped-badge-movil'].forEach(function(id) {
+    var badge = document.getElementById(id);
+    badge.textContent = '';
+    badge.style.display = 'none';
+  });
+}
+
 function iniciarPollPedidos() {
   if (_pedidoPollInterval) return;
+  _pedidoPoll = {version:_versionSesion, inicializado:false, ultima:0, fallos:0, consulta:null, repetir:false};
   _pedidoPollInterval = setInterval(function() {
-    if (!TOKEN || document.hidden) return;
-    var now = Date.now();
+    if (!TOKEN || document.hidden || !_pedidoPoll) return;
     var wsAbierto = _ws && _ws.readyState === 1;
-    var minDelay = wsAbierto ? 60000 : Math.min(120000, 30000 + (_pedidoPollFailures * 15000));
-    if (now - _pedidoPollLast < minDelay) return;
-    _pedidoPollLast = now;
-    api('GET', '/pedidos/bandeja?limite=100', null, false, null, null, {silenciosa: true}).then(function(resultado) {
-      var peds = resultado.items;
-      _pedidoPollFailures = 0;
-      registrarPedidosConocidos(peds, true);
-      if (document.getElementById('ped') && document.getElementById('ped').classList.contains('on')) {
-        cargarPedidos({silenciosa:true});
-      }
-      var activos = resultado.total;
-      _pedidoCount = activos;
-    }).catch(function(e){
-      _pedidoPollFailures = Math.min(_pedidoPollFailures + 1, 6);
-      console.warn('Error cargando pedidos en segundo plano:', e);
-    });
+    var demora = wsAbierto ? 60000 : Math.min(120000, 30000 + (_pedidoPoll.fallos * 15000));
+    if (Date.now() - _pedidoPoll.ultima >= demora) consultarActividadPedidos(true);
   }, 15000);
+  return consultarActividadPedidos(false);
+}
+
+function consultarActividadPedidos(refrescarVista) {
+  var poll = _pedidoPoll;
+  function vigente() {
+    return poll && poll === _pedidoPoll && poll.version === _versionSesion && TOKEN && puedeVerModuloUsuario(_currentUser, 'ped');
+  }
+  if (!vigente() || document.hidden) return;
+  if (poll.consulta) {
+    if (refrescarVista) poll.repetir = true;
+    return poll.consulta;
+  }
+  poll.ultima = Date.now();
+  var seq = _pedCargaSeq;
+  poll.consulta = api('GET', '/pedidos/actividad', null, false, null, null, {silenciosa: true}).then(function(activos) {
+    if (!vigente()) return;
+    if (!Array.isArray(activos)) throw new Error('Respuesta de pedidos incompleta');
+    poll.fallos = 0;
+    // La primera lectura incluye los pedidos previos de todas las páginas.
+    registrarPedidosConocidos(activos, poll.inicializado);
+    poll.inicializado = true;
+    if (seq === _pedCargaSeq && !_pedCargando) actualizarIndicadorPedidos(activos.length);
+  }).catch(function(e) {
+    if (!vigente()) return;
+    poll.fallos = Math.min(poll.fallos + 1, 6);
+    console.warn('Error cargando pedidos en segundo plano:', e);
+  }).finally(function() {
+    poll.consulta = null;
+    if (!vigente() || document.hidden) return;
+    if (poll.repetir) {
+      poll.repetir = false;
+      return consultarActividadPedidos(true);
+    }
+    var vista = document.getElementById('ped');
+    if (refrescarVista && vista && vista.classList.contains('on') && !_pedCargando && seq === _pedCargaSeq) {
+      return cargarPedidos({silenciosa: true});
+    }
+  });
+  return poll.consulta;
+}
+
+function recibirAvisoPedido(pedido) {
+  if (!TOKEN || !_pedidoPoll || _pedidoPoll.version !== _versionSesion || !puedeVerModuloUsuario(_currentUser, 'ped')) return;
+  var key = pedidoKeyAlerta(pedido);
+  if (!key || _pedidosConocidos[key]) return;
+  alertarPedidoNuevo(pedido);
+  consultarActividadPedidos(true);
 }
 
 // ─── Reportes ────────────────────────────────────────────────────
@@ -17880,8 +17932,7 @@ function aplicarPostLogin(u, opciones) {
     go(tab);
     if (puedeVerModuloUsuario(u, 'ped')) {
       iniciarPollPedidos();
-      if (tab !== 'ped') deferDashboard(function() { if (TOKEN) cargarPedidos({silenciosa: true}); }, 2500);
-    }
+    } else detenerPollPedidos();
     recuperarVentasIndexedDB().then(function() {
       if (_ultimaRecuperacionVentasCompleta) actualizarPropietarioColasVentas();
       if (_ventasPendientes.length) sincronizarVentas();
@@ -18047,7 +18098,6 @@ function cerrarSesion(opciones) {
   document.getElementById('btn-notif').style.display = 'none';
   document.getElementById('notif-panel').classList.remove('on');
   if (_notifInterval) { clearInterval(_notifInterval); _notifInterval = null; }
-  if (_pedidoPollInterval) { clearInterval(_pedidoPollInterval); _pedidoPollInterval = null; }
   closeWebSocket();
   document.getElementById('login-pass').value = '';
   document.getElementById('login-error').style.display = 'none';
@@ -19667,8 +19717,7 @@ function initWebSocket() {
         if (msg.tipo === 'nueva_venta') toast('Nueva venta: ' + (msg.datos.folio||''));
         if (msg.tipo === 'stock_bajo') toast('Stock bajo: ' + (msg.datos.producto||''), true);
         if (msg.tipo === 'nuevo_pedido') {
-          alertarPedidoNuevo(msg.datos || {});
-          cargarPedidos();
+          recibirAvisoPedido(msg.datos || {});
         }
         if (msg.tipo === 'alerta') toast(msg.datos.mensaje || 'Alerta');
       } catch(ex) {}
@@ -19695,9 +19744,7 @@ function closeWebSocket() {
 document.addEventListener('visibilitychange', function() {
   if (!document.hidden && TOKEN) {
     initWebSocket();
-    if (document.getElementById('ped') && document.getElementById('ped').classList.contains('on')) {
-      cargarPedidos();
-    }
+    if (_pedidoPollInterval) consultarActividadPedidos(true);
   }
 });
 
