@@ -4064,7 +4064,8 @@ function apiGetCacheTtl(path) {
   if (clean === '/punto-de-venta/catalogo') return 45000;
   if (clean === '/inventario/ingredientes') return 45000;
   if (clean === '/recetas/') return 45000;
-  if (clean === '/clientes/') return 45000;
+  if (clean === '/clientes/' || clean === '/clientes/selector') return 45000;
+  if (clean === '/reportes/alertas') return 5000;
   if (clean === '/pedidos/reservas') return 15000;
   if (clean.indexOf('/cafeteria/clientes') === 0) return 60000;
   if (clean.indexOf('/ia/') === 0) return 30000;
@@ -4087,12 +4088,19 @@ function apiGetCacheWrite(path, data) {
 }
 
 function apiCacheInvalidate(prefix) {
+  // Las lecturas anteriores pueden terminar después de una venta o de una recarga manual.
+  // Separar las promesas evita reutilizarlas o borrar por error la lectura nueva.
+  _apiGetInFlight = {};
   if (!prefix) {
     _apiGetCache = {};
+    _dashGetCache = {};
+    _dashCacheAt = 0;
     return;
   }
-  Object.keys(_apiGetCache).forEach(function(key) {
-    if (key.indexOf(prefix) === 0) delete _apiGetCache[key];
+  [_apiGetCache, _dashGetCache].forEach(function(cache) {
+    Object.keys(cache).forEach(function(key) {
+      if (key.indexOf(prefix) === 0) delete cache[key];
+    });
   });
 }
 
@@ -4207,7 +4215,7 @@ function api(method, path, body, _retry, extraHeaders, versionSesionEsperada, op
     return _versionSesion === versionSesionSolicitud;
   }
   if (!sesionSolicitudSigueActiva()) return Promise.reject(errorSesionSolicitudCambiada());
-  var dedupeKey = null;
+  var dedupeKey = null, lecturas = _apiGetInFlight;
   var cacheTtl = (!_retry && method === 'GET' && !body && !extraHeaders) ? apiGetCacheTtl(path) : 0;
   if (cacheTtl) {
     var cachedData = apiGetCacheRead(path);
@@ -4215,7 +4223,7 @@ function api(method, path, body, _retry, extraHeaders, versionSesionEsperada, op
   }
   if (!_retry && method === 'GET' && !body && !extraHeaders) {
     dedupeKey = versionSesionSolicitud + ':' + path;
-    if (_apiGetInFlight[dedupeKey]) return _apiGetInFlight[dedupeKey];
+    if (lecturas[dedupeKey]) return lecturas[dedupeKey];
   }
   var opts = {
     method: method,
@@ -4271,8 +4279,9 @@ function api(method, path, body, _retry, extraHeaders, versionSesionEsperada, op
     });
     return leerRespuestaJson(r).then(function(data) {
       if (!sesionSolicitudSigueActiva()) throw errorSesionSolicitudCambiada();
-      if (method === 'GET') apiGetCacheWrite(path, data);
-      else apiCacheInvalidate();
+      if (method === 'GET') {
+        if (lecturas === _apiGetInFlight) apiGetCacheWrite(path, data);
+      } else apiCacheInvalidate();
       marcarApiDisponible();
       return data;
     });
@@ -4300,14 +4309,8 @@ function api(method, path, body, _retry, extraHeaders, versionSesionEsperada, op
     throw e;
   });
   if (dedupeKey) {
-    _apiGetInFlight[dedupeKey] = request.then(function(res) {
-      delete _apiGetInFlight[dedupeKey];
-      return res;
-    }, function(err) {
-      delete _apiGetInFlight[dedupeKey];
-      throw err;
-    });
-    return _apiGetInFlight[dedupeKey];
+    lecturas[dedupeKey] = request.finally(function() { delete lecturas[dedupeKey]; });
+    return lecturas[dedupeKey];
   }
   if (method !== 'GET') {
     api.escriturasEnCurso = (api.escriturasEnCurso || 0) + 1;
@@ -4327,6 +4330,32 @@ function apiLecturaRecuperable(path, opciones) {
       return api('GET', path, null, false, null, version, {timeoutMs: 15000, silenciosa: !!(opciones && opciones.silenciosa)});
     });
   });
+}
+
+// Consumir los lotes completos. No presentar la primera página como si fuera toda la lista.
+async function apiListaCompleta(path, reintento) {
+  var version = _versionSesion, lecturas = _apiGetInFlight;
+  var limite = 500, ids = new Set(), datos = [];
+  var ruta = path + (path.indexOf('?') < 0 ? '?' : '&') + 'limit=' + limite + '&skip=';
+  while (true) {
+    var pagina = await apiLecturaRecuperable(ruta + datos.length);
+    if (version !== _versionSesion) throw errorSesionSolicitudCambiada();
+    if (lecturas !== _apiGetInFlight) {
+      if (!reintento) return apiListaCompleta(path, true);
+      throw new Error('La lista cambió. Vuelve a cargarla.');
+    }
+    if (!Array.isArray(pagina) || pagina.length > limite) throw new Error('No se pudo leer la lista completa.');
+    for (var i = 0; i < pagina.length; i++) {
+      var item = pagina[i];
+      if (!item || !item.id || ids.has(item.id)) {
+        apiCacheInvalidate(path);
+        throw new Error('La lista cambió. Vuelve a cargarla.');
+      }
+      ids.add(item.id);
+      datos.push(item);
+    }
+    if (pagina.length < limite) return datos;
+  }
 }
 
 function apiPublic(method, path, body) {
@@ -8332,7 +8361,7 @@ function cafeteriaCatalogoPorId(id) {
 function cargarCafeteriaClientes(selectedId) {
   var select = document.getElementById('caf-cliente-id');
   var conservarId = selectedId || (select && select.value) || '';
-  return api('GET', '/cafeteria/clientes?limit=500').then(function(items) {
+  return apiListaCompleta('/cafeteria/clientes').then(function(items) {
     _cafClientes = items || [];
     renderCafeteriasSelect(_cafClientes, conservarId);
     seleccionarCafeteriaCatalogo();
@@ -9220,7 +9249,8 @@ function autollenarContactoPedido(tipo) {
 
 function cargarContactosPedido() {
   renderContactosPedido();
-  return api('GET', '/clientes/?limit=500').then(function(clientes) {
+  if (!permisoListaClientes()) return Promise.resolve();
+  return apiListaCompleta('/clientes/selector?uso=ped').then(function(clientes) {
     mezclarContactosPedido(clientes || []);
   }).catch(function() {});
 }
@@ -11417,7 +11447,7 @@ async function hornearMasivo() {
 
 // ─── Conteo nocturno ─────────────────────────────────────────────
 function cargarConteo() {
-  api('GET', '/inventario/productos').then(function(prods) {
+  apiListaCompleta('/inventario/productos').then(function(prods) {
     var h = '<table class="tbl"><tr><th>Producto</th><th>Sistema</th><th>Conteo real</th><th>Dif</th></tr>';
     for (var i = 0; i < prods.length; i++) {
       var p = prods[i];
@@ -11867,7 +11897,7 @@ function cargarListaFamiliasProducto() {
   if (!tabla) return Promise.resolve([]);
   return Promise.all([
     cargarFamiliasProducto(),
-    api('GET', '/inventario/productos')
+    apiListaCompleta('/inventario/productos')
   ]).then(function(resultado) {
     var familias = resultado[0] || [];
     var productos = resultado[1] || [];
@@ -11938,7 +11968,7 @@ function cargarAlertasEmpaques() {
 }
 
 function cargarProductos() {
-  return api('GET', '/inventario/productos').then(function(prods) {
+  return apiListaCompleta('/inventario/productos').then(function(prods) {
     _invProds = prods;
     _invProdPage = 0;
     renderInvProductos();
@@ -12028,7 +12058,7 @@ function renderInvProductos() {
 }
 
 function cargarIngredientes() {
-  return api('GET', '/inventario/ingredientes').then(function(ings) {
+  return apiListaCompleta('/inventario/ingredientes').then(function(ings) {
     _allIngs = ings;
     llenarOpcionesCajaProducto();
     renderInvIngredientes();
@@ -12037,7 +12067,7 @@ function cargarIngredientes() {
     var sel = document.getElementById('compra-ing');
     var opts = '';
     for (var j = 0; j < ings.length; j++) {
-      opts += '<option value="' + ings[j].id + '">' + ings[j].nombre + ' (' + parseFloat(ings[j].stock_actual).toFixed(1) + ' ' + ings[j].unidad_medida + ')</option>';
+      opts += '<option value="' + ings[j].id + '">' + escHtml(ings[j].nombre) + ' (' + parseFloat(ings[j].stock_actual).toFixed(1) + ' ' + ings[j].unidad_medida + ')</option>';
     }
     sel.innerHTML = opts;
 
@@ -12139,7 +12169,7 @@ function cargarRecetas() {
     for (var p = 0; p < recs.length; p++) {
       if (recs[p].producto_id) productoIdsConReceta[recs[p].producto_id] = true;
     }
-    api('GET', '/inventario/productos').then(function(prods) {
+    apiListaCompleta('/inventario/productos').then(function(prods) {
       var sinReceta = prods.filter(function(pr) { return pr.activo && !productoIdsConReceta[pr.id]; });
       var card = document.getElementById('sin-receta-card');
       if (!sinReceta.length) { card.style.display = 'none'; return; }
@@ -12748,7 +12778,7 @@ function cargarListas() {
 }
 
 function cargarListaProductos() {
-  api('GET', '/inventario/productos').then(function(prods) {
+  apiListaCompleta('/inventario/productos').then(function(prods) {
     if (!_allEmpaques.length && !_cajasProductoFetchIntentado && prods.some(function(p) { return p.caja_ingrediente_id; })) {
       _cajasProductoFetchIntentado = true;
       cargarIngredientesParaCajas().then(cargarListaProductos).catch(function() {});
@@ -12798,7 +12828,7 @@ function cargarListaEmpaques() {
   if (!table) return Promise.resolve([]);
   return Promise.all([
     api('GET', '/inventario/empaques'),
-    api('GET', '/inventario/productos')
+    apiListaCompleta('/inventario/productos')
   ]).then(function(result) {
     var empaques = result[0] || [];
     var productos = result[1] || [];
@@ -12940,7 +12970,7 @@ function irCatalogoEmpaquesDesdeProducto(modalId) {
 }
 
 function cargarListaIngredientes() {
-  api('GET', '/inventario/ingredientes').then(function(ings) {
+  apiListaCompleta('/inventario/ingredientes').then(function(ings) {
     _allIngs = ings;
     llenarOpcionesCajaProducto();
     var h = '<table class="tbl"><tr><th>Ingrediente</th><th>Stock</th><th>Unidad</th><th>Costo</th><th>M&iacute;n</th><th>Estado</th><th class="actions-th">Acciones</th></tr>';
@@ -12974,7 +13004,7 @@ function cargarListaIngredientes() {
 }
 
 function exportarListaProductosCSV() {
-  api('GET', '/inventario/productos').then(function(prods) {
+  apiListaCompleta('/inventario/productos').then(function(prods) {
     var csv = 'Codigo,Producto,Precio Mostrador,Precio Cafeteria,Precio Uber Eats,Precio CDMX,Costo,Stock,Minimo,Unidad\n';
     for (var i = 0; i < prods.length; i++) {
       var p = prods[i];
@@ -12985,7 +13015,7 @@ function exportarListaProductosCSV() {
 }
 
 function exportarListaIngredientesCSV() {
-  api('GET', '/inventario/ingredientes').then(function(ings) {
+  apiListaCompleta('/inventario/ingredientes').then(function(ings) {
     var csv = 'Ingrediente,Stock,Unidad,Costo Unitario,Minimo,Estado\n';
     for (var i = 0; i < ings.length; i++) {
       var g = ings[i];
@@ -14221,7 +14251,7 @@ function limpiarConteoCorte(fondo) {
 
 // ─── Clientes ────────────────────────────────────────────────────
 function cargarListaClientes() {
-  api('GET', '/clientes/').then(function(cls) {
+  apiListaCompleta('/clientes/').then(function(cls) {
     if (!cls.length) { document.getElementById('l-clientes-tbl').innerHTML = '<p style="color:var(--mut)">Sin clientes registrados</p>'; return; }
     var h = '<table class="tbl"><tr><th>Nombre</th><th>Tel&eacute;fono</th><th>Email</th><th>RFC</th><th>Nacimiento</th><th>Puntos</th><th>Frecuente</th><th class="actions-th">Acciones</th></tr>';
     for (var i = 0; i < cls.length; i++) {
@@ -16176,9 +16206,17 @@ function reiniciarClientePOS(borrarLista) {
   reiniciarPuntosPOS();
 }
 
+function permisoListaClientes() {
+  return ['ver','editar'].indexOf((window._permisos || {}).listas) >= 0 && !moduloDesactivado('listas');
+}
+
 function cargarClientesPOS(refrescarSeleccion) {
+  if (!permisoListaClientes()) {
+    reiniciarClientePOS(true);
+    return Promise.resolve(false);
+  }
   var version = _versionSesion, seq = ++_clientesPOSSeq;
-  return apiLecturaRecuperable('/clientes/').then(function(clientes) {
+  return apiListaCompleta('/clientes/selector?uso=pos').then(function(clientes) {
     if (version !== _versionSesion || seq !== _clientesPOSSeq) return false;
     var sel = document.getElementById('pos-cliente');
     var seleccionado = sel ? sel.value : '';
@@ -19290,13 +19328,13 @@ function renderPapelera(elId, items, tipo) {
 }
 
 function cargarPapeleraProductos() {
-  api('GET', '/inventario/productos/inactivos').then(function(items) {
+  apiListaCompleta('/inventario/productos/inactivos').then(function(items) {
     renderPapelera('pap-prod-list', items, 'producto');
   }).catch(function(e) { document.getElementById('pap-prod-list').innerHTML = '<p style="color:var(--mut)">Error al cargar</p>'; });
 }
 
 function cargarPapeleraIngredientes() {
-  api('GET', '/inventario/ingredientes/inactivos').then(function(items) {
+  apiListaCompleta('/inventario/ingredientes/inactivos').then(function(items) {
     renderPapelera('pap-ing-list', items, 'ingrediente');
   }).catch(function(e) { document.getElementById('pap-ing-list').innerHTML = '<p style="color:var(--mut)">Error al cargar</p>'; });
 }
