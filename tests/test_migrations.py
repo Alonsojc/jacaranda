@@ -10,7 +10,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ALEMBIC_HEAD = "6f4dc29ed853 (head)"
+ALEMBIC_HEAD = "468ce4bf713a (head)"
 
 
 def _run(command: list[str], database_url: str) -> subprocess.CompletedProcess[str]:
@@ -58,6 +58,7 @@ def test_alembic_upgrade_head_on_clean_database(tmp_path):
         security_columns = {row[1] for row in conn.execute("PRAGMA table_info(configuracion_seguridad)")}
         cafeteria_columns = {row[1] for row in conn.execute("PRAGMA table_info(cafeteria_ventas)")}
         pago_cafeteria_columns = {row[1] for row in conn.execute("PRAGMA table_info(pagos_cafeteria_venta)")}
+        receipt_keys = {row[1]: row[5] for row in conn.execute("PRAGMA table_info(uber_webhook_receipts)") if row[5]}
     finally:
         conn.close()
 
@@ -73,6 +74,7 @@ def test_alembic_upgrade_head_on_clean_database(tmp_path):
     assert {"retiros", "fondo_entregado", "recibido_por"}.issubset(corte_columns)
     assert "fecha_entrega" in cafeteria_columns
     assert "idempotency_key" in pago_cafeteria_columns
+    assert receipt_keys == {"client_id": 1, "event_id": 2}
 
 
 def test_alembic_upgrade_head_on_precreated_schema(tmp_path):
