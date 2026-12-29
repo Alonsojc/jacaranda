@@ -81,6 +81,9 @@ def crear_venta_cafeteria(
 ):
     try:
         return svc.crear_venta(db, data, user.id)
+    except svc.PrecioCafeteriaModificado as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as exc:
         raise _http_error(exc)
 

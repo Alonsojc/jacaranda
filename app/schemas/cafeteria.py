@@ -25,6 +25,7 @@ def _cantidad_entera(v) -> int:
 class DetalleCafeteriaCreate(BaseModel):
     producto_id: int = Field(..., gt=0)
     cantidad: int = Field(..., gt=0, lt=1_000_000)
+    precio_esperado: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
 
     @field_validator("cantidad", mode="before")
     @classmethod
@@ -42,6 +43,7 @@ class CafeteriaVentaCreate(BaseModel):
     notas: str | None = None
     fecha_entrega: date | None = None
     detalles: list[DetalleCafeteriaCreate] = Field(..., min_length=1)
+    total_esperado: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     pago_inicial: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     fecha_pago_inicial: date | None = None
     metodo_pago: MetodoPago = MetodoPago.TRANSFERENCIA
