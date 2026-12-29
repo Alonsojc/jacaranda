@@ -892,6 +892,9 @@ table.tbl th,table.tbl td{font-size:.8rem}
 @media(max-width:600px){.eg-import-table{display:block;min-width:0;width:100%}.eg-import-table thead{display:none}.eg-import-table tbody{display:block}.eg-import-table tr{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:.1rem .25rem;border-bottom:1px solid var(--brd);padding:.6rem 0}.eg-import-table td{border:0;padding:.15rem .2rem;text-align:left}.eg-import-table td:nth-child(1){grid-column:1;grid-row:1 / 6}.eg-import-table td:nth-child(2){grid-column:2;grid-row:1;font-size:.72rem;color:var(--mut)}.eg-import-table td:nth-child(2)::before{content:'Fila '}.eg-import-table td:nth-child(3){grid-column:3;grid-row:1;font-size:.72rem;text-align:right}.eg-import-table td:nth-child(4){grid-column:2 / 4;grid-row:2;min-width:0;max-width:none}.eg-import-table td:nth-child(5){grid-column:3;grid-row:3;text-align:right;font-weight:700}.eg-import-table td:nth-child(6){grid-column:2;grid-row:3}.eg-import-table td:nth-child(7){grid-column:2 / 4;grid-row:4;font-size:.75rem;color:var(--mut)}.eg-import-table td:nth-child(7)::before{content:'Categoria: '}.eg-import-table td:nth-child(8){grid-column:2 / 4;grid-row:5}.eg-import-nota{max-width:none}}
 @media(max-width:600px){.eg-import-foto tr{grid-template-columns:26px minmax(0,1fr)}.eg-import-foto td:nth-child(n+2){grid-column:2;min-width:0;text-align:left;white-space:normal}.eg-import-foto td:nth-child(1){grid-row:1 / 8}.eg-import-foto td:nth-child(2){grid-row:1}.eg-import-foto td:nth-child(3){grid-row:2}.eg-import-foto td:nth-child(4){grid-row:3}.eg-import-foto td:nth-child(5){grid-row:4}.eg-import-foto td:nth-child(6){grid-row:5}.eg-import-foto td:nth-child(7){grid-row:6}.eg-import-foto td:nth-child(8){grid-row:7}.eg-import-foto td:nth-child(3)::before{content:'Fecha'}.eg-import-foto td:nth-child(4)::before{content:'Proveedor'}.eg-import-foto td:nth-child(5)::before{content:'Monto MXN'}.eg-import-foto td:nth-child(6)::before{content:'Forma de pago'}.eg-import-foto td:nth-child(n+3):nth-child(-n+6)::before{display:block;font-size:.72rem;font-weight:400;color:var(--mut);margin-bottom:.2rem}}
 
+#dash .dash-reintentar{width:auto;min-height:44px;flex-shrink:0;color:#774536;margin:0}
+#dash .srow>span:first-child{min-width:0;overflow-wrap:anywhere}
+#dash{--v:#855446;--mut:#745d56}
 #pos,#cafeteria,#modal-cobrar,#modal-desc,#modal-confirmacion{--v:#855446;--p:#79493c;--mut:#745d56}
 #pos .pi .pp,#cafeteria .pi .pp{color:#855446;font-variant-numeric:tabular-nums}
 #pos .sales-mode-btn.active,#cafeteria .sales-mode-btn.active,#pos-cobrar{background:#805348}
@@ -1065,7 +1068,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
   <div class="khero p nav-card" role="button" tabindex="0" aria-label="Ver reporte de ticket promedio" onclick="irKpiDashboard('ticket-promedio')" onkeydown="activarConTeclado(event, function(){irKpiDashboard('ticket-promedio')})">
     <div class="kh-top">
       <div class="kh-icon">&#127869;</div>
-      <span class="kh-delta flat" id="d-delta-ticket-prom">&mdash;</span>
+      <span class="kh-delta flat" id="d-delta-ticket-prom" title="Variación frente a los 7 días anteriores">&mdash;</span>
     </div>
     <div class="kh-label">Ticket promedio</div>
     <div class="kh-value" id="d-ticket-prom">$0</div>
@@ -14893,62 +14896,96 @@ function cargarDashboard() {
     _dashGetCache = {};
     _dashCacheAt = Date.now();
   }
-  _dashAlertas = '';
+  var permisos = window._permisos || {}, version = _versionSesion;
+  function puede(modulo) { return ['ver', 'editar'].indexOf(permisos[modulo]) >= 0; }
+  var carga = {ventas:null, avisos:null, existencias:puede('inv') ? null : ''};
+  _dashAlertas = carga;
+  function vigente() { return version === _versionSesion && carga === _dashAlertas; }
+  function diferir(fn, demora) {
+    deferDashboard(function() { if (vigente()) fn(); }, demora);
+  }
+  function errorAlerta(texto) {
+    return '<div class="srow" role="status"><span>' + escHtml(texto) +
+      '</span><button class="limpiar dash-reintentar" onclick="go(\'dash\',{force:true})">Reintentar</button></div>';
+  }
+  document.getElementById('d-alertas').textContent = 'Actualizando avisos…';
+  ['d-ventas', 'd-tickets', 'd-ticket-prom'].forEach(function(id) { document.getElementById(id).textContent = '—'; });
+  ['ventas','tickets','ticket-prom'].forEach(function(tipo) {
+    var delta = document.getElementById('d-delta-' + tipo);
+    delta.className = 'kh-delta flat';
+    delta.textContent = '—';
+    if (tipo !== 'ticket-prom') document.getElementById('d-sub-' + tipo).textContent = 'vs. ayer';
+    var spark = 'spark-' + tipo;
+    if (_sparkCharts[spark]) {
+      try { _sparkCharts[spark].destroy(); } catch(e) {}
+      delete _sparkCharts[spark];
+    }
+  });
   actualizarFechaDashboard(fechaHoyISO());
   dashGet('/reportes/dashboard').then(function(d) {
+    if (!vigente()) return;
     actualizarFechaDashboard(d.fecha || fechaHoyISO());
     var vh = d.ventas_hoy || {};
     document.getElementById('d-ventas').textContent = '$' + fmt(vh.total);
     document.getElementById('d-tickets').textContent = vh.numero_ventas || 0;
-    // Ticket promedio del día
-    var prom = (vh.numero_ventas > 0) ? (vh.total / vh.numero_ventas) : 0;
-    document.getElementById('d-ticket-prom').textContent = '$' + fmt(d.ticket_promedio_7_dias != null ? d.ticket_promedio_7_dias : prom);
-  }).catch(function(e){ console.warn('Error cargando datos:', e); });
+    if (d.ticket_promedio_7_dias != null) document.getElementById('d-ticket-prom').textContent = '$' + fmt(d.ticket_promedio_7_dias);
+    var canceladas = puede('pos') && puede('corte') ? Number(d.canceladas_hoy || 0) : 0;
+    renderDashAlertas('ventas', canceladas > 0
+      ? '<div class="srow"><span>' + dashAction('Ventas canceladas hoy: ' + canceladas, "go('corte')") + '</span><span class="badge bout">Revisar</span></div>'
+      : '');
+  }).catch(function() {
+    if (vigente()) renderDashAlertas('ventas', errorAlerta('No se pudieron actualizar las ventas.'));
+  });
   // Cargar serie de 14 días para sparklines + deltas
-  deferDashboard(cargarSparklines, 80);
+  diferir(cargarSparklines, 80);
 
   // Week-over-week comparison
-  deferDashboard(cargarComparativoSemanal, 120);
+  diferir(cargarComparativoSemanal, 120);
 
-  var permisos = window._permisos || {};
   var equipo = ['administrador','gerente','contador'].includes(String(_userRole).toLowerCase());
   document.getElementById('d-equipo').hidden = !equipo;
-  if (equipo) deferDashboard(cargarDashEmpleados, 1200);
+  if (equipo) diferir(cargarDashEmpleados, 1200);
 
   // Advanced dashboard (charts, projections, VIP)
-  deferDashboard(cargarDashAvanzado, 500);
+  diferir(cargarDashAvanzado, 500);
 
   // Load top products
   var fin = fechaHoyISO();
   var inicio = fin.slice(0, 7) + '-01';
-  deferDashboard(function() { dashGet('/reportes/productos-mas-vendidos?fecha_inicio=' + inicio + '&fecha_fin=' + fin + '&limit=5').then(function(tops) {
+  diferir(function() { dashGet('/reportes/productos-mas-vendidos?fecha_inicio=' + inicio + '&fecha_fin=' + fin + '&limit=5').then(function(tops) {
+    if (!vigente()) return;
     var h = '';
     for (var i = 0; i < tops.length; i++) {
       var t = tops[i];
-      h += '<div class="srow"><span>' + (t.producto || t.nombre || '') + '</span><span class="green">' + (t.cantidad_vendida || t.cantidad || 0) + ' uds</span></div>';
+      h += '<div class="srow"><span>' + escHtml(t.producto || t.nombre || '') + '</span><span class="green">' + (t.cantidad_vendida || t.cantidad || 0) + ' uds</span></div>';
     }
     if (h) document.getElementById('d-top-prod').innerHTML = h;
     else document.getElementById('d-top-prod').innerHTML = '<div class="srow" style="color:var(--mut)"><span>Sin ventas este mes</span></div>';
   }).catch(function(){
-    document.getElementById('d-top-prod').innerHTML = '<div class="srow" style="color:var(--mut)"><span>Sin ventas este mes</span></div>';
+    if (vigente()) document.getElementById('d-top-prod').innerHTML = errorAlerta('No se pudo consultar el mes.');
   }); }, 300);
 
-  document.getElementById('d-ped-hoy').closest('.card').hidden = !permisos.ped;
-  if (permisos.ped) deferDashboard(function() { dashGet('/pedidos/hoy').then(function(peds) {
+  document.getElementById('d-ped-hoy').closest('.card').hidden = !puede('ped');
+  if (puede('ped')) diferir(function() { dashGet('/pedidos/hoy').then(function(peds) {
+    if (!vigente()) return;
     var h = '';
     var estadoClase = {recibido:'bpend',confirmado:'bconf',en_preparacion:'bprep',listo:'blist',entregado:'bok'};
     var estadoNombre = {recibido:'Recibido',confirmado:'Confirmado',en_preparacion:'Preparando',listo:'Listo',entregado:'Entregado'};
     for (var i = 0; i < Math.min(peds.length, 5); i++) {
       var p = peds[i];
-      h += '<div class="srow"><span>' + (p.folio||'') + ' &bull; ' + (p.cliente_nombre||'') + (p.lugar_entrega ? ' &bull; ' + p.lugar_entrega : '') + '</span>';
-      h += '<span class="badge ' + (estadoClase[p.estado]||'bpend') + '">' + (estadoNombre[p.estado]||p.estado) + '</span></div>';
+      h += '<div class="srow"><span>' + escHtml(p.folio||'') + ' &bull; ' + escHtml(p.cliente_nombre||'') + (p.lugar_entrega ? ' &bull; ' + escHtml(p.lugar_entrega) : '') + '</span>';
+      h += '<span class="badge ' + (estadoClase[p.estado]||'bpend') + '">' + escHtml(estadoNombre[p.estado]||p.estado) + '</span></div>';
     }
-    if (h) document.getElementById('d-ped-hoy').innerHTML = h;
-  }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 250);
+    document.getElementById('d-ped-hoy').innerHTML = h || '<div class="srow">Sin pedidos para hoy</div>';
+  }).catch(function() {
+    if (vigente()) document.getElementById('d-ped-hoy').innerHTML = errorAlerta('No se pudieron cargar los pedidos.');
+  }); }, 250);
 
-  document.getElementById('d-inv').closest('.card').hidden = !permisos.inv;
+  document.getElementById('d-inv').closest('.card').hidden = !puede('inv');
   document.getElementById('d-caducidad-section').style.display = 'none';
-  if (permisos.inv) deferDashboard(function() { dashGet('/inventario/productos').then(function(prods) {
+  if (puede('inv')) diferir(function() { dashGet('/inventario/existencias').then(function(datos) {
+    if (!vigente()) return;
+    var prods = datos.productos.slice(), ings = datos.ingredientes;
     var alertas = '', lowCount = 0;
     // Sort: agotado first, then bajo, then OK
     prods.sort(function(a, b) {
@@ -14965,42 +15002,45 @@ function cargarDashboard() {
       var stock = parseFloat(p.stock_actual) || 0;
       var min = parseFloat(p.stock_minimo) || 0;
       var cls = stock <= 0 ? 'bout' : (min > 0 && stock <= min) ? 'blow' : 'bok';
-      h += '<div class="srow" data-name="' + escHtml(p.nombre.toLowerCase()) + '"><span>' + escHtml(p.nombre) + '</span><span class="badge ' + cls + '">' + Math.round(stock) + ' pzas</span></div>';
+      h += '<div class="srow" data-name="' + escHtml(p.nombre.toLowerCase()) + '"><span>' + escHtml(p.nombre) + '</span><span class="badge ' + cls + '">' + fmtQty(stock) + ' pzas</span></div>';
       if (cls !== 'bok') lowCount++;
       if (stock < 0 || stock > 10000) {
         alertas += '<div class="srow"><span>' + dashAction('Stock raro: ' + p.nombre, "go('inv')") + '</span><span class="badge bout">' + fmt(stock) + '</span></div>';
       } else if (stock <= 0) {
         alertas += '<div class="srow"><span>' + escHtml(p.nombre) + '</span><span class="badge bout">Agotado</span></div>';
       } else if (min > 0 && stock <= min) {
-        alertas += '<div class="srow"><span>' + escHtml(p.nombre) + '</span><span class="badge blow">Stock bajo (' + Math.round(stock) + ' pzas)</span></div>';
+        alertas += '<div class="srow"><span>' + escHtml(p.nombre) + '</span><span class="badge blow">Stock bajo (' + fmtQty(stock) + ' pzas)</span></div>';
       }
     }
-    if (h) document.getElementById('d-inv').innerHTML = h;
-    renderDashAlertas(alertas);
+    document.getElementById('d-inv').innerHTML = h || '<div class="srow">Sin productos activos</div>';
+    filtrarDashInv();
     // Update inventory badge
     var invBadge = document.getElementById('inv-badge');
     if (lowCount > 0) { invBadge.textContent = lowCount; invBadge.style.display = ''; }
     else { invBadge.style.display = 'none'; }
-  }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 450);
-  if (permisos.inv) deferDashboard(function() { dashGet('/inventario/ingredientes').then(function(ings) {
-    var a = '';
     for (var i = 0; i < ings.length; i++) {
       var ing = ings[i];
       var stock = parseFloat(ing.stock_actual) || 0;
       var min = parseFloat(ing.stock_minimo) || 0;
       if (min <= 0) {
-        a += '<div class="srow"><span>' + dashAction('Ingrediente sin stock mínimo: ' + ing.nombre, "go('inv')") + '</span><span class="badge blow">Configurar</span></div>';
+        alertas += '<div class="srow"><span>' + dashAction('Ingrediente sin stock mínimo: ' + ing.nombre, "go('inv')") + '</span><span class="badge blow">Configurar</span></div>';
       } else if (stock > 0 && stock <= min) {
-        a += '<div class="srow"><span>' + escHtml(ing.nombre) + '</span><span class="badge blow">Bajo (' + stock.toFixed(1) + ' ' + (ing.unidad_medida||'') + ')</span></div>';
+        alertas += '<div class="srow"><span>' + escHtml(ing.nombre) + '</span><span class="badge blow">Bajo (' + stock.toFixed(1) + ' ' + escHtml(ing.unidad_medida||'') + ')</span></div>';
       } else if (stock <= 0 && min > 0) {
-        a += '<div class="srow"><span>' + escHtml(ing.nombre) + '</span><span class="badge bout">Sin stock</span></div>';
+        alertas += '<div class="srow"><span>' + escHtml(ing.nombre) + '</span><span class="badge bout">Sin stock</span></div>';
       }
     }
-    renderDashAlertas(a);
-  }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 650);
+    renderDashAlertas('existencias', alertas);
+  }).catch(function() {
+    if (!vigente()) return;
+    document.getElementById('inv-badge').style.display = 'none';
+    document.getElementById('d-inv').textContent = 'Existencias no disponibles';
+    renderDashAlertas('existencias', errorAlerta('No se pudieron actualizar las existencias.'));
+  }); }, 450);
 
   // Alertas de caducidad (dentro del card de alertas)
-  if (permisos.inv) deferDashboard(function() { dashGet('/reportes/alertas-caducidad?dias=7').then(function(items) {
+  if (puede('inv')) diferir(function() { dashGet('/reportes/alertas-caducidad?dias=7').then(function(items) {
+    if (!vigente()) return;
     var section = document.getElementById('d-caducidad-section');
     var el = document.getElementById('d-caducidad');
     if (!items.length || !section || !el) return;
@@ -15013,18 +15053,23 @@ function cargarDashboard() {
       h += '<div class="srow"><span>' + escHtml(it.ingrediente) + ' (Lote: ' + escHtml(String(it.numero_lote)) + ')</span><span class="badge ' + cls + '">' + txt + '</span></div>';
     }
     el.innerHTML = h;
-  }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 900);
+  }).catch(function() {
+    if (!vigente()) return;
+    document.getElementById('d-caducidad-section').style.display = '';
+    document.getElementById('d-caducidad').innerHTML = errorAlerta('No se pudieron consultar las caducidades.');
+  }); }, 900);
 
   // Alertas consolidadas (pedidos pendientes + merma)
-  deferDashboard(function() { dashGet('/reportes/alertas').then(function(data) {
+  diferir(function() { dashGet('/reportes/alertas').then(function(data) {
+    if (!vigente()) return;
     var a = '';
     // Pedidos urgentes
-    if (data.pedidos_pendientes) {
+    if (puede('ped') && data.pedidos_pendientes) {
       for (var i = 0; i < data.pedidos_pendientes.length; i++) {
         var p = data.pedidos_pendientes[i];
         if (p.severidad === 'critica' || p.severidad === 'alta') {
           var cls = p.severidad === 'critica' ? 'bout' : 'blow';
-          a += '<div class="srow"><span>Pedido #' + p.pedido_id + ' ' + p.cliente + '</span><span class="badge ' + cls + '">' + p.razon + '</span></div>';
+          a += '<div class="srow"><span>Pedido #' + p.pedido_id + ' ' + escHtml(p.cliente) + '</span><span class="badge ' + cls + '">' + escHtml(p.razon) + '</span></div>';
         }
       }
     }
@@ -15032,20 +15077,20 @@ function cargarDashboard() {
     if (data.merma_hoy && data.merma_hoy.porcentaje_merma > 5) {
       a += '<div class="srow"><span>Merma del d\u00eda</span><span class="badge blow">' + data.merma_hoy.porcentaje_merma + '% (' + data.merma_hoy.total_unidades + ' uds)</span></div>';
     }
-    if (!moduloDesactivado('prod')) {
+    if (puede('prod') && !moduloDesactivado('prod')) {
       (data.productos_sin_receta || []).slice(0, 5).forEach(function(p) {
         a += '<div class="srow"><span>' + dashAction('Producto sin receta: ' + p.nombre, "go('prod')") + '</span><span class="badge blow">Receta</span></div>';
       });
     }
-    (data.productos_sin_costo || []).slice(0, 5).forEach(function(p) {
+    if (puede('listas')) (data.productos_sin_costo || []).slice(0, 5).forEach(function(p) {
       a += '<div class="srow"><span>' + dashAction('Producto sin costo: ' + p.nombre, "go('listas')") + '</span><span class="badge blow">Costo</span></div>';
     });
-    if (!moduloDesactivado('prod')) {
+    if (puede('prod') && !moduloDesactivado('prod')) {
       (data.recetas_sin_ingredientes || []).slice(0, 5).forEach(function(r) {
         a += '<div class="srow"><span>' + dashAction('Receta sin ingredientes: ' + r.nombre, "go('prod')") + '</span><span class="badge blow">Completar</span></div>';
       });
     }
-    if (a) renderDashAlertas(a);
+    renderDashAlertas('avisos', a);
     // Badge en nav
     var res = data.resumen || {};
     var total = (res.criticas || 0) + (res.altas || 0);
@@ -15053,18 +15098,10 @@ function cargarDashboard() {
       if (total > 0) item.setAttribute('data-badge', total);
       else item.removeAttribute('data-badge');
     });
-  }).catch(function(e){ console.warn('Error cargando datos:', e); }); }, 1000);
+  }).catch(function() {
+    if (vigente()) renderDashAlertas('avisos', errorAlerta('No se pudieron actualizar las alertas.'));
+  }); }, 1000);
 
-  if (permisos.pos && permisos.corte) deferDashboard(function() {
-    dashGet('/punto-de-venta/ventas?fecha_inicio=' + fin + '&fecha_fin=' + fin).then(function(ventas) {
-      var canceladas = ventas.filter(function(v) { return v.estado === 'cancelada'; });
-      if (canceladas.length) {
-        renderDashAlertas('<div class="srow"><span>' + dashAction('Ventas canceladas hoy: ' + canceladas.length, "go('corte')") + '</span><span class="badge bout">Revisar</span></div>');
-      }
-    }).catch(function(e) { console.warn('Error cargando cancelaciones:', e); });
-  }, 1400);
-
-  // La predicci&oacute;n operativa vive en la pantalla Predicci&oacute;n; se evita duplicar Pron&oacute;stico aqu&iacute;.
 }
 
 function dashAction(label, targetFn) {
@@ -15077,7 +15114,10 @@ function _renderSpark(canvasId, data, color) {
   var el = document.getElementById(canvasId);
   if (!el) return;
   if (typeof Chart === 'undefined') {
-    ensureChart().then(function() { _renderSpark(canvasId, data, color); }).catch(function(){});
+    var carga = _dashAlertas, version = _versionSesion;
+    ensureChart().then(function() {
+      if (carga === _dashAlertas && version === _versionSesion) _renderSpark(canvasId, data, color);
+    }).catch(function(){});
     return;
   }
   if (_sparkCharts[canvasId]) { try { _sparkCharts[canvasId].destroy(); } catch(e){} }
@@ -15126,8 +15166,10 @@ function _setDelta(elId, subId, current, previous, fmtFn) {
 }
 
 function cargarSparklines() {
-  dashGet('/reportes/ventas-por-dia?dias=15').then(function(dias) {
-    if (!dias || !dias.length) return;
+  var carga = _dashAlertas, version = _versionSesion;
+  return dashGet('/reportes/ventas-por-dia?dias=15').then(function(dias) {
+    if (version !== _versionSesion || carga !== _dashAlertas || !dias || !dias.length) return;
+    if (dias[dias.length - 1].fecha !== fechaHoyISO()) return;
     dias = dias.slice(-14);
     var ventas = dias.map(function(d){ return parseFloat(d.total) || 0; });
     var tickets = dias.map(function(d){ return parseInt(d.tickets) || 0; });
@@ -15139,7 +15181,17 @@ function cargarSparklines() {
       tickets7 += parseInt(ultimos7[i7].tickets) || 0;
     }
     if (tickets7 > 0) {
-      document.getElementById('d-ticket-prom').textContent = '$' + fmt(total7 / tickets7);
+      var promedio7 = total7 / tickets7;
+      var valor = document.getElementById('d-ticket-prom');
+      if (ultimos7.length === 7 && valor.textContent === '—') valor.textContent = '$' + fmt(promedio7);
+      if (dias.length === 14) {
+        var totalPrev = 0, ticketsPrev = 0;
+        for (var i = 0; i < 7; i++) {
+          totalPrev += ventas[i];
+          ticketsPrev += tickets[i];
+        }
+        if (ticketsPrev > 0) _setDelta('d-delta-ticket-prom', null, promedio7, totalPrev / ticketsPrev);
+      }
     }
     _renderSpark('spark-ventas', ventas, '#10b981');
     _renderSpark('spark-tickets', tickets, '#3b82f6');
@@ -15150,13 +15202,10 @@ function cargarSparklines() {
       var hoy = dias[n-1], ayer = dias[n-2];
       _setDelta('d-delta-ventas', 'd-sub-ventas', hoy.total, ayer.total, function(v){ return '$' + fmt(v); });
       _setDelta('d-delta-tickets', 'd-sub-tickets', hoy.tickets, ayer.tickets, function(v){ return v + ' tix'; });
-      var promHoy = hoy.tickets > 0 ? (hoy.total / hoy.tickets) : 0;
-      var promAyer = ayer.tickets > 0 ? (ayer.total / ayer.tickets) : 0;
-      _setDelta('d-delta-ticket-prom', null, promHoy, promAyer);
     }
   }).catch(function(){});
 }
-var _dashAlertas = '';
+var _dashAlertas = {};
 function filtrarDashInv() {
   var q = (document.getElementById('d-inv-buscar').value || '').toLowerCase().trim();
   var rows = document.querySelectorAll('#d-inv .srow');
@@ -15166,13 +15215,13 @@ function filtrarDashInv() {
   }
 }
 
-function renderDashAlertas(extra) {
-  _dashAlertas += extra;
-  if (_dashAlertas) {
-    document.getElementById('d-alertas').innerHTML = _dashAlertas;
-  } else {
-    document.getElementById('d-alertas').innerHTML = '<div class="srow" style="color:var(--grn)"><span>Todo en orden</span></div>';
-  }
+function renderDashAlertas(grupo, html) {
+  _dashAlertas[grupo] = html;
+  var partes = [_dashAlertas.ventas, _dashAlertas.avisos, _dashAlertas.existencias];
+  var pendiente = partes.indexOf(null) >= 0;
+  document.getElementById('d-alertas').innerHTML = partes.join('') || (pendiente
+    ? '<div class="srow">Actualizando avisos…</div>'
+    : '<div class="srow" style="color:#146344">Todo en orden</div>');
 }
 
 function cargarComparativoSemanal() {

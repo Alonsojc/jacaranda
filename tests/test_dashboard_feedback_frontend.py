@@ -223,9 +223,36 @@ def test_weekly_chart_failures_preserve_totals_dates_and_percentage(failure):
 
 def test_sparklines_share_the_daily_request_but_still_include_today():
     node(HARNESS + DATES + section("function cargarSparklines()", "var _dashAlertas") + r"""
-const sparks=[];function _renderSpark(id,values){sparks.push(values);}
+const sparks=[],_dashAlertas={};function _renderSpark(id,values){sparks.push(values);}
 function _setDelta(){}
 cargarSparklines();assert.equal(calls[0].path,'/reportes/ventas-por-dia?dias=15');
 calls[0].resolve(dailySeries());
 setImmediate(()=>{assert.equal(sparks[0].length,14);assert.equal(sparks[0][13],999999);});
+""")
+
+
+def test_average_compares_two_weighted_weeks_and_ignores_old_or_stale_series():
+    node(HARNESS + DATES + section("function cargarSparklines()", "var _dashAlertas") + r"""
+let _dashAlertas={},delta=[],sparks=[];
+function _renderSpark(id,values){sparks.push(values);}
+function _setDelta(id,sub,a,b){if(id==='d-delta-ticket-prom') delta.push([a,b]);}
+(async()=>{
+  const serie=dailySeries();
+  for(let i=0;i<serie.length;i++) {
+    serie[i].total=i<8?10:40;
+    serie[i].tickets=i===14?8:1;
+  }
+  field('d-ticket-prom').textContent='—';
+  const old=cargarSparklines();_dashAlertas={};
+  calls[0].resolve(serie);await old;assert.equal(sparks.length,0);
+  const actual=cargarSparklines();calls[1].resolve(serie);await actual;
+  assert.deepEqual(delta,[[20,10]]);
+  assert.equal(field('d-ticket-prom').textContent,'$20.00');
+  field('d-ticket-prom').textContent='$21.00';
+  const nuevo=cargarSparklines();calls[2].resolve(serie);await nuevo;
+  assert.equal(field('d-ticket-prom').textContent,'$21.00');
+  const ayer=cargarSparklines();calls[3].resolve(serie.slice(0,-1));await ayer;
+  const salida=cargarSparklines();_versionSesion++;calls[4].resolve(serie);await salida;
+  assert.equal(sparks.length,6);
+})();
 """)
