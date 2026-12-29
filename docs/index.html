@@ -994,8 +994,6 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 <script defer src="js/conteo.js?v=jacaranda-v143"></script>
 <link rel="stylesheet" href="css/asistencia.css?v=jacaranda-v143">
 <script defer src="js/asistencia.js?v=jacaranda-v143"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 </head>
 <body>
 <!-- LOGIN SCREEN -->
@@ -4151,7 +4149,6 @@ var REFRESH_TOKEN = localStorage.getItem('jacaranda_refresh_token') || '';
 var API_TIMEOUT_MS = 25000;
 var CHART_JS_SRC = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js';
 var JSPDF_SRC = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
-var QR_CODE_SRC = 'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js';
 var HTML5_QRCODE_SRC = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
 var FIREBASE_APP_SRC = 'https://www.gstatic.com/firebasejs/12.7.0/firebase-app-compat.js';
 var FIREBASE_MSG_SRC = 'https://www.gstatic.com/firebasejs/12.7.0/firebase-messaging-compat.js';
@@ -4276,20 +4273,20 @@ function leerRespuestaJson(r) {
 function loadScriptOnce(src, readyFn) {
   if (readyFn && readyFn()) return Promise.resolve();
   if (_scriptLoads[src]) return _scriptLoads[src];
+  var script = document.createElement('script');
+  script.src = src;
+  script.async = true;
   _scriptLoads[src] = new Promise(function(resolve, reject) {
-    var existing = document.querySelector('script[src="' + src + '"]');
-    var script = existing || document.createElement('script');
     script.onload = function() { resolve(); };
-    script.onerror = function() { reject(new Error('No se pudo cargar recurso externo')); };
-    if (!existing) {
-      script.src = src;
-      script.async = true;
-      document.head.appendChild(script);
-    }
-    if (readyFn && readyFn()) resolve();
+    script.onerror = function() { reject(new Error('No se pudo cargar el recurso. Revisa la conexión y vuelve a intentar.')); };
+    document.head.appendChild(script);
   }).then(function() {
-    if (!readyFn || readyFn()) return;
-    throw new Error('Recurso externo no disponible');
+    if (readyFn && !readyFn()) throw new Error('Recurso externo no disponible');
+  }).catch(function(error) {
+    // Un fallo de red no debe impedir todos los reintentos de la sesión.
+    script.remove();
+    delete _scriptLoads[src];
+    throw error;
   });
   return _scriptLoads[src];
 }
@@ -4300,10 +4297,6 @@ function ensureChart() {
 
 function ensureJsPDF() {
   return loadScriptOnce(JSPDF_SRC, function() { return !!(window.jspdf && window.jspdf.jsPDF); });
-}
-
-function ensureQRCode() {
-  return loadScriptOnce(QR_CODE_SRC, function() { return !!(window.QRCode && window.QRCode.toCanvas); });
 }
 
 function ensureHtml5QrCode() {
@@ -4524,53 +4517,29 @@ function qrSvgClienteUrl(code) {
   return API_URL + '/api/v1/lealtad/publico/' + encodeURIComponent(code || '') + '/qr.svg';
 }
 
-function dibujarQRDesdeServidor(canvas, code, size) {
-  if (!canvas || !code) return Promise.reject(new Error('QR no disponible'));
-  size = size || 220;
-  canvas.width = size;
-  canvas.height = size;
-  return fetch(qrSvgClienteUrl(code), {cache: 'no-store'}).then(function(r) {
-    if (!r.ok) throw new Error('No se pudo cargar QR');
-    return r.text();
-  }).then(function(svg) {
-    return new Promise(function(resolve, reject) {
-      var url = URL.createObjectURL(new Blob([svg], {type: 'image/svg+xml'}));
-      var img = new Image();
-      img.onload = function() {
-        var ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, size, size);
-        ctx.drawImage(img, 0, 0, size, size);
-        URL.revokeObjectURL(url);
-        resolve(canvas);
-      };
-      img.onerror = function() {
-        URL.revokeObjectURL(url);
-        reject(new Error('No se pudo dibujar QR'));
-      };
-      img.src = url;
-    });
-  });
-}
-
-function dibujarQR(canvasId, texto, size, fallbackCode) {
-  var canvas = document.getElementById(canvasId);
-  if (!canvas) return Promise.reject(new Error('QR no disponible'));
-  size = size || 220;
-  canvas.width = size;
-  canvas.height = size;
-  return ensureQRCode().then(function() {
-    return window.QRCode.toCanvas(canvas, texto, {
-      width: size,
-      margin: 1,
-      color: {dark: '#4a3530', light: '#ffffff'}
-    }).then(function() {
-      return canvas;
-    });
-  }).catch(function(e) {
-    console.warn('No se pudo dibujar QR local:', e);
-    if (fallbackCode) return dibujarQRDesdeServidor(canvas, fallbackCode, size);
-    throw e;
+function imagenTarjetaCliente(img) {
+  if (img.complete && img.naturalWidth) return Promise.resolve(img);
+  return new Promise(function(resolve, reject) {
+    function limpiar() {
+      img.removeEventListener('load', lista);
+      img.removeEventListener('error', fallo);
+    }
+    function lista() {
+      limpiar();
+      img.style.display = 'block';
+      var aviso = document.getElementById('cliente-publico-qr-fallback');
+      if (aviso && img === document.getElementById('cliente-publico-qr-img')) aviso.style.display = 'none';
+      resolve(img);
+    }
+    function fallo() {
+      limpiar();
+      reject(new Error('No se pudo cargar el QR'));
+    }
+    img.addEventListener('load', lista);
+    img.addEventListener('error', fallo);
+    // WebKit conserva el fallo de la imagen si se reutiliza la misma URL.
+    // Solo reintentar tras una petición explícita del cliente.
+    if (img.complete) img.src = img.src.split('?')[0] + '?reintento=' + Date.now();
   });
 }
 
@@ -4578,6 +4547,7 @@ var _clientePublicoActual = null;
 
 function mostrarTarjetaClientePublica() {
   var code = codigoClientePublico();
+  _clientePublicoActual = null;
   document.getElementById('login-screen').style.display = 'none';
   document.querySelector('nav').style.display = 'none';
   document.querySelectorAll('.page').forEach(function(p) { p.classList.remove('on'); });
@@ -4589,19 +4559,18 @@ function mostrarTarjetaClientePublica() {
     return;
   }
   apiPublic('GET', '/lealtad/publico/' + encodeURIComponent(code)).then(function(t) {
+    if (code !== codigoClientePublico()) return;
     _clientePublicoActual = t;
     var r = t.recompensa || {};
     var progreso = Math.max(0, Math.min(100, parseFloat(r.progreso_porcentaje) || 0));
-    var link = t.url_publica || (APP_URL + '#cliente/' + t.tarjeta_qr);
-    var qrImg = API_URL + '/api/v1/lealtad/publico/' + encodeURIComponent(t.tarjeta_qr || code) + '/qr.svg';
+    var qrImg = qrSvgClienteUrl(t.tarjeta_qr || code);
     var disponible = parseInt(r.disponibles || 0, 10);
     var h = '';
     h += '<div style="background:linear-gradient(135deg,#faf3f0,#fff);border:1px solid var(--brd);border-radius:16px;padding:1.1rem;margin:.5rem 0 1rem">';
     h += '<div style="font-size:.75rem;color:var(--mut);text-transform:uppercase;letter-spacing:.08em;font-weight:700">Cliente frecuente</div>';
     h += '<div style="font-family:&quot;DM Serif Display&quot;,serif;font-size:1.8rem;color:var(--dk);line-height:1.1;margin:.25rem 0">' + escHtml(t.nombre) + '</div>';
     h += '<div style="display:flex;justify-content:center;margin:1rem 0"><div style="border:1px solid var(--brd);border-radius:12px;padding:.45rem;background:#fff;width:236px;min-height:236px;display:grid;place-items:center">';
-    h += '<img id="cliente-publico-qr-img" src="' + escHtml(qrImg) + '" alt="QR cliente frecuente" style="width:220px;height:220px;display:block" onerror="this.style.display=&quot;none&quot;;var f=document.getElementById(&quot;cliente-publico-qr-fallback&quot;);if(f)f.style.display=&quot;block&quot;">';
-    h += '<canvas id="cliente-publico-qr" width="220" height="220" style="display:none;width:220px;height:220px;background:#fff"></canvas>';
+    h += '<img id="cliente-publico-qr-img" crossorigin="anonymous" src="' + escHtml(qrImg) + '" alt="QR cliente frecuente" style="width:220px;height:220px;display:block" onerror="this.style.display=&quot;none&quot;;var f=document.getElementById(&quot;cliente-publico-qr-fallback&quot;);if(f)f.style.display=&quot;block&quot;">';
     h += '<div id="cliente-publico-qr-fallback" style="display:none;font-size:.72rem;color:var(--mut);line-height:1.35;word-break:break-word;padding:.4rem">C&oacute;digo: ' + escHtml(t.tarjeta_qr || code) + '</div>';
     h += '</div></div>';
     h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:.8rem 0">';
@@ -4621,8 +4590,8 @@ function mostrarTarjetaClientePublica() {
     h += '<p style="font-size:.72rem;color:var(--mut);margin-top:.7rem;line-height:1.35">Presenta este QR en Jacaranda para acumular compras. La recompensa se valida en caja.</p>';
     box.innerHTML = h;
     cargarWalletClientePublico(t.tarjeta_qr || code);
-    dibujarQR('cliente-publico-qr', link, 220, t.tarjeta_qr || code).catch(function() {});
   }).catch(function(e) {
+    if (code !== codigoClientePublico()) return;
     box.innerHTML = '<p style="color:#b91c1c;font-size:.9rem;padding:1rem">' + escHtml(e.message || 'Tarjeta no encontrada') + '</p>';
   });
 }
@@ -4689,7 +4658,7 @@ function mensajeTarjetaCliente(t, link) {
   return 'Hola ' + ((t && t.nombre) || '') + ', aqui esta tu tarjeta de cliente frecuente Jacaranda: ' + link;
 }
 
-function crearTarjetaClientePublicoDataUrl(t, qrCanvas) {
+function crearTarjetaClientePublicoDataUrl(t, qrImagen) {
   var w = 900, h = 1280;
   var canvas = document.createElement('canvas');
   canvas.width = w;
@@ -4732,9 +4701,7 @@ function crearTarjetaClientePublicoDataUrl(t, qrCanvas) {
   ctx.strokeStyle = '#eadcd7';
   ctx.lineWidth = 2;
   ctx.stroke();
-  if (qrCanvas) {
-    ctx.drawImage(qrCanvas, 230, 485, 440, 440);
-  }
+  ctx.drawImage(qrImagen, 230, 485, 440, 440);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#a08a84';
@@ -4751,25 +4718,20 @@ function crearTarjetaClientePublicoDataUrl(t, qrCanvas) {
   return canvas.toDataURL('image/png');
 }
 
-function descargarTarjetaClientePublicoCanvas(t, qrCanvas) {
-  var dataUrl = crearTarjetaClientePublicoDataUrl(t, qrCanvas);
-  descargarDataUrl(dataUrl, nombreArchivoTarjetaCliente(t));
-  return dataUrl;
-}
-
 function generarTarjetaClientePublicoDataUrl() {
-  var t = _clientePublicoActual || {};
-  var code = t.tarjeta_qr || codigoClientePublico();
-  var link = t.url_publica || (APP_URL + '#cliente/' + code);
-  var qrCanvas = document.getElementById('cliente-publico-qr');
-  if (!qrCanvas || !code) return Promise.reject(new Error('QR no disponible'));
-  return dibujarQR('cliente-publico-qr', link, 420, code).then(function() {
-    return crearTarjetaClientePublicoDataUrl(t, qrCanvas);
+  var t = _clientePublicoActual;
+  var img = document.getElementById('cliente-publico-qr-img');
+  if (!t || !img) return Promise.reject(new Error('QR no disponible'));
+  return imagenTarjetaCliente(img).then(function(qr) {
+    if (t !== _clientePublicoActual || img !== document.getElementById('cliente-publico-qr-img')) {
+      throw new Error('La tarjeta cambió');
+    }
+    return crearTarjetaClientePublicoDataUrl(t, qr);
   });
 }
 
 function descargarQRClientePublico() {
-  generarTarjetaClientePublicoDataUrl().then(function(dataUrl) {
+  return generarTarjetaClientePublicoDataUrl().then(function(dataUrl) {
     descargarDataUrl(dataUrl, nombreArchivoTarjetaCliente(_clientePublicoActual || {}));
   }).catch(function(e) {
     console.warn(e);
@@ -4782,7 +4744,7 @@ function compartirTarjetaClientePublico() {
   var code = t.tarjeta_qr || codigoClientePublico();
   var link = t.url_publica || (APP_URL + '#cliente/' + code);
   var msg = mensajeTarjetaCliente(t, link);
-  generarTarjetaClientePublicoDataUrl().then(function(dataUrl) {
+  return generarTarjetaClientePublicoDataUrl().then(function(dataUrl) {
     var fileName = nombreArchivoTarjetaCliente(t);
     var file = new File([dataUrlToBlob(dataUrl)], fileName, {type: 'image/png'});
     if (navigator.canShare && navigator.canShare({files: [file]}) && navigator.share) {
@@ -4798,6 +4760,7 @@ function compartirTarjetaClientePublico() {
     abrirWhatsAppConFallback(msg);
     toast('Tarjeta descargada y link listo en WhatsApp');
   }).catch(function(e) {
+    if (t !== _clientePublicoActual || e.name === 'AbortError') return;
     console.warn(e);
     abrirWhatsAppConFallback(msg);
     toast('No se pudo adjuntar imagen; abrí WhatsApp con el link', true);
