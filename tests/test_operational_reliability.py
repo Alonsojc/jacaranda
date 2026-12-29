@@ -190,6 +190,50 @@ def test_order_read_queries_are_batched(db, count):
     assert len(reads) == 2
 
 
+def test_order_activity_covers_every_active_order_without_loading_private_details(db, client, auth_headers):
+    today = operation_today()
+    for i in range(105):
+        row = Pedido(folio=f"P-{i:05}", cliente_nombre=f"Cliente {i}", fecha_entrega=today,
+                     notas_internas="Solo en la ficha", cliente_telefono="0000000000")
+        row.detalles.append(DetallePedido(descripcion="Producto", cantidad=1, precio_unitario=20))
+        db.add(row)
+    db.add_all(Pedido(folio=e.name, cliente_nombre="Anterior", fecha_entrega=today, estado=e)
+               for e in (EstadoPedido.ENTREGADO, EstadoPedido.CANCELADO))
+    db.commit()
+    db.expunge_all()
+    path = "/api/v1/pedidos/actividad"
+    assert client.get(path).status_code == 401
+    avisos = client.get(path, headers=auth_headers).json()
+    assert len(avisos) == 105
+    assert avisos[-1]["folio"] == "P-00104"
+    assert all(set(a) == {"id", "folio", "cliente_nombre", "total"} for a in avisos)
+    reads = []
+
+    def record(_conn, _cursor, sql, _params, _context, _many):
+        if sql.lstrip().upper().startswith("SELECT"):
+            reads.append(sql)
+
+    event.listen(db.get_bind(), "before_cursor_execute", record)
+    try:
+        assert len(pedido_service.actividad_pedidos(db)) == 105
+        assert len(reads) == 1
+        assert "detalles_pedido" not in reads[0] and "notas_internas" not in reads[0]
+        reads.clear()
+        hoy = [PedidoResponse.model_validate(p) for p in pedido_service.pedidos_del_dia(db)]
+        assert len(hoy) == 106 and len(reads) == 2
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", record)
+
+
+def test_a_repeated_order_schedules_exactly_one_notification(client, auth_headers):
+    data = {"cliente_nombre": "Cliente", "fecha_entrega": operation_today().isoformat(),
+            "idempotency_key": "orden-repetida", "detalles": [{"descripcion": "Pan"}]}
+    with patch("app.api.routes.pedidos.notificar_pedido_nuevo") as aviso:
+        respuestas = [client.post("/api/v1/pedidos/", json=data, headers=auth_headers) for _ in range(2)]
+        assert respuestas[0].json()["id"] == respuestas[1].json()["id"]
+        aviso.assert_awaited_once()
+
+
 def test_history_paginates_searches_and_exports_all_501(db, admin_user, client, auth_headers):
     now = datetime.now(timezone.utc)
     for i in range(501):

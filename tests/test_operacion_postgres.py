@@ -13,14 +13,17 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.core.config import settings
 from app.core.database import Base
+from app.core.time_utils import operation_today
 from app.models.auditoria import LogAuditoria
 from app.models.cafeteria import CafeteriaCliente
 from app.models.inventario import Ingrediente, MovimientoInventario, Producto, UnidadMedida
+from app.models.pedido import Pedido
 from app.models.usuario import Usuario
 from app.models.venta import Venta
 from app.schemas.cafeteria import CafeteriaVentaCreate, PagoCafeteriaCreate
+from app.schemas.pedido import PedidoCreate
 from app.schemas.venta import VentaCreate
-from app.services import cafeteria_service, venta_service
+from app.services import cafeteria_service, pedido_service, venta_service
 
 
 @pytest.fixture
@@ -123,3 +126,30 @@ def test_abonos_simultaneos_no_pueden_superar_el_saldo(sesiones):
         venta = cafeteria_service.obtener_venta(db, venta_id)
         assert venta.monto_pagado == sum(p.monto for p in venta.pagos) == 20
         assert venta.saldo_pendiente == 10
+
+
+@pytest.mark.parametrize("misma_clave", [True, False])
+def test_pedidos_concurrentes_respetan_ultimo_cupo_y_avisan_una_vez(sesiones, monkeypatch, misma_clave):
+    monkeypatch.setattr(settings, "PEDIDOS_CAPACIDAD_DIARIA", 1)
+
+    def pedir(barrera, n):
+        with sesiones() as db:
+            solicitud = PedidoCreate(
+                idempotency_key="mismo" if misma_clave else f"pedido-{n}",
+                cliente_nombre="Prueba", fecha_entrega=operation_today(),
+                detalles=[{"producto_id": 1, "descripcion": "Pan", "precio_unitario": 10}],
+            )
+            barrera.wait()
+            try:
+                pedido, creado = pedido_service.crear_pedido(db, solicitud)
+                return pedido.id, creado
+            except ValueError as exc:
+                assert "Capacidad diaria llena" in str(exc)
+                return None, False
+
+    resultados = simultaneas(pedir)
+    assert sum(creado for _, creado in resultados) == 1
+    assert sum(pid is not None for pid, _ in resultados) == (2 if misma_clave else 1)
+    with sesiones() as db:
+        unico = db.query(Pedido).one()
+        assert {pid for pid, _ in resultados if pid is not None} == {unico.id}

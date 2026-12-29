@@ -16,7 +16,7 @@ from app.schemas.pedido import (
     PedidoPagoUpdate,
     PedidoResponse,
     PedidoUpdate,
-    BandejaPedidosResponse,
+    AvisoPedido, BandejaPedidosResponse,
 )
 from app.services import pedido_service
 from app.services.notificacion_service import notificar_pedido_nuevo
@@ -47,13 +47,8 @@ def crear_pedido(
     user: Usuario = Depends(require_permission("ped", "editar")),
 ):
     try:
-        pedido_preexistente = None
-        if data.idempotency_key:
-            pedido_preexistente = db.query(Pedido).filter(
-                Pedido.idempotency_key == data.idempotency_key
-            ).first()
-        pedido = pedido_service.crear_pedido(db, data)
-        if not pedido_preexistente:
+        pedido, creado = pedido_service.crear_pedido(db, data)
+        if creado:
             background_tasks.add_task(
                 notificar_pedido_nuevo,
                 _payload_notificacion_pedido(pedido),
@@ -80,6 +75,14 @@ def pedidos_de_hoy(
     user: Usuario = Depends(require_permission("ped", "ver")),
 ):
     return pedido_service.pedidos_del_dia(db)
+
+
+@router.get("/actividad", response_model=list[AvisoPedido])
+def actividad_pedidos(
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_permission("ped", "ver")),
+):
+    return pedido_service.actividad_pedidos(db)
 
 
 @router.get("/bandeja", response_model=BandejaPedidosResponse)

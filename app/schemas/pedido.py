@@ -102,6 +102,14 @@ class PedidoResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class AvisoPedido(BaseModel):
+    id: int
+    folio: str
+    cliente_nombre: str
+    total: Decimal
+    model_config = {"from_attributes": True}
+
+
 class BandejaPedidosResponse(BaseModel):
     items: list[PedidoResponse]
     total: int
