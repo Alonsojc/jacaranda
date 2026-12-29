@@ -23,6 +23,7 @@ from app.schemas.cafeteria import (
 )
 from app.services import cafeteria_service as svc
 from app.services import cafeteria_export_service as exports
+from app.services.reintentos_service import ReintentoDistinto
 
 router = APIRouter()
 
@@ -81,6 +82,9 @@ def crear_venta_cafeteria(
 ):
     try:
         return svc.crear_venta(db, data, user.id)
+    except ReintentoDistinto as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=exc.detalle()) from exc
     except svc.PrecioCafeteriaModificado as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc))

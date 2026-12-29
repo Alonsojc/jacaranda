@@ -38,6 +38,7 @@ class Pedido(Base):
     idempotency_key: Mapped[str | None] = mapped_column(
         String(80), unique=True, index=True
     )
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
 
     # Cliente
     cliente_nombre: Mapped[str] = mapped_column(String(200))

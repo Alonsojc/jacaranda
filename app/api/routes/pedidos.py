@@ -19,6 +19,7 @@ from app.schemas.pedido import (
     AvisoPedido, BandejaPedidosResponse,
 )
 from app.services import pedido_service
+from app.services.reintentos_service import ReintentoDistinto
 from app.services.notificacion_service import notificar_pedido_nuevo
 
 router = APIRouter()
@@ -47,13 +48,16 @@ def crear_pedido(
     user: Usuario = Depends(require_permission("ped", "editar")),
 ):
     try:
-        pedido, creado = pedido_service.crear_pedido(db, data)
+        pedido, creado = pedido_service.crear_pedido(db, data, user.id)
         if creado:
             background_tasks.add_task(
                 notificar_pedido_nuevo,
                 _payload_notificacion_pedido(pedido),
             )
         return pedido
+    except ReintentoDistinto as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=exc.detalle()) from exc
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

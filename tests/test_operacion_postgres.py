@@ -24,6 +24,7 @@ from app.schemas.cafeteria import CafeteriaVentaCreate, PagoCafeteriaCreate
 from app.schemas.pedido import PedidoCreate
 from app.schemas.venta import CorteCajaCreate, VentaCreate
 from app.services import cafeteria_service, pedido_service, venta_service
+from app.services.reintentos_service import ReintentoDistinto
 
 
 @pytest.fixture
@@ -82,6 +83,29 @@ def test_reintentar_venta_en_dos_cajas_solo_descuenta_una_vez(sesiones):
         assert db.query(MovimientoInventario).count() == 4
         assert [db.get(Producto, pid).stock_actual for pid in [1, 2]] == [98, 99]
         assert db.get(Ingrediente, 1).stock_actual == 97
+
+
+def test_dos_cajas_con_la_misma_clave_y_ventas_distintas_no_reciben_el_mismo_ticket(sesiones):
+    def cobrar(barrera, n):
+        with sesiones() as db:
+            barrera.wait()
+            try:
+                venta = venta_service.procesar_venta(db, VentaCreate(
+                    idempotency_key="dos-tickets", monto_recibido=10,
+                    detalles=[{"producto_id": n + 1, "cantidad": 1}],
+                ), 1)
+                assert venta.detalles[0].producto_id == n + 1
+                return n + 1
+            except ReintentoDistinto:
+                return None
+
+    resultados = simultaneas(cobrar)
+    assert resultados.count(None) == 1
+    with sesiones() as db:
+        assert db.query(Venta).one().detalles[0].producto_id == next(i for i in resultados if i)
+        assert db.query(MovimientoInventario).count() == 2
+        assert sorted(db.get(Producto, i).stock_actual for i in (1, 2)) == [99, 100]
+        assert db.get(Ingrediente, 1).stock_actual == 99
 
 
 def test_corte_revalida_tras_esperar_una_venta_de_otra_caja(sesiones):

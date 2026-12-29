@@ -5,6 +5,7 @@ Genera tickets conforme a Ley Federal de Protección al Consumidor.
 """
 
 import json
+from collections import defaultdict
 from typing import TypedDict
 from decimal import Decimal
 from datetime import datetime, timezone, date, timedelta
@@ -21,6 +22,7 @@ from app.models.cliente import Cliente
 from app.schemas.venta import VentaCreate, CorteCajaCreate, CorteCajaUpdate
 from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
 from app.services.auditoria_service import registrar_evento
+from app.services.reintentos_service import ReintentoDistinto, huella_solicitud
 from app.services.resguardo_service import bloquear_resguardo, validar_cambio_retiro
 from app.services.pago_metodos import (
     resumir_pagos,
@@ -196,6 +198,65 @@ def _recalcular_totales(
     return subtotal_total, descuento_total, iva_0_total, iva_16_total, total_impuestos
 
 
+def _mismo_pago_anterior(venta: Venta, data: VentaCreate) -> bool:
+    if venta.forma_pago != data.forma_pago or venta.pago_integrado != data.pago_integrado:
+        return False
+    if not data.pagos:
+        referencia = (data.referencia_pago or "").strip()
+        return (
+            venta.terminal == data.terminal
+            and venta.metodo_pago == normalizar_metodo_terminal(data.metodo_pago, data.terminal)
+            and (data.pago_integrado or venta.monto_recibido == data.monto_recibido)
+            and (data.pago_integrado or [p.referencia for p in venta.pagos] == ([referencia] if referencia else []))
+        )
+
+    # En la base el pago en efectivo ya descuenta el cambio.
+    if venta.monto_recibido != sum(p.monto for p in data.pagos):
+        return False
+    diferencias = defaultdict(Decimal)
+    for p in data.pagos:
+        terminal = _terminal_por_defecto_pago(p.metodo_pago, p.terminal)
+        diferencias[normalizar_metodo_terminal(p.metodo_pago, terminal), terminal, p.referencia] += p.monto
+    for p in venta.pagos:
+        diferencias[p.metodo_pago, p.terminal, p.referencia] -= p.monto
+    return all(
+        monto == 0 or (metodo == MetodoPago.EFECTIVO and monto > 0)
+        for (metodo, _, _), monto in diferencias.items()
+    ) and sum(diferencias.values()) == venta.cambio
+
+
+def _venta_repetida(
+    db: Session, data: VentaCreate, usuario_id: int, huella: str | None,
+) -> Venta | None:
+    if not data.idempotency_key:
+        return None
+    venta_id = db.query(Venta.id).filter(Venta.idempotency_key == data.idempotency_key).scalar()
+    if venta_id is None:
+        return None
+    venta = obtener_venta(db, venta_id)
+    coincide = venta.request_fingerprint == huella
+    if venta.request_fingerprint is None:
+        # Las ventas previas a la migración no guardan el cuerpo de la solicitud.
+        # Comprobar lo que se puede cotejar sin usar los precios del catálogo actual.
+        coincide = (
+            venta.cliente_id == data.cliente_id and venta.canal == data.canal
+            and _mismo_pago_anterior(venta, data)
+            and venta.notas == data.notas
+            # No es posible separar el descuento manual de un canje antiguo con certeza.
+            and not (venta.recompensa_lealtad_canjeada or data.canjear_recompensa_lealtad or data.puntos_canjeados)
+            and (data.total_esperado is None or data.total_esperado == venta.total)
+            and all(d.tasa_iva == data.iva_factura_tasa for d in venta.detalles)
+            and sorted((d.producto_id, d.cantidad, d.descuento) for d in data.detalles)
+            == sorted((d.producto_id, d.cantidad, d.descuento) for d in venta.detalles)
+        )
+    if not coincide or venta.usuario_id != usuario_id or venta.estado == EstadoVenta.CANCELADA:
+        raise ReintentoDistinto(
+            "El intento anterior ya tiene un ticket y no se puede confirmar con estos datos. "
+            "Revisa el historial antes de continuar. No vuelvas a cobrar."
+        )
+    return venta
+
+
 def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     """
     Procesa una venta completa:
@@ -206,10 +267,13 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     """
     # La segunda caja que reintenta espera el resultado de la primera antes de validar el turno.
     bloquear_dia_caja(db, _hoy_operacion())
-    if data.idempotency_key:
-        existente = db.query(Venta.id).filter(Venta.idempotency_key == data.idempotency_key).scalar()
-        if existente:
-            return obtener_venta(db, existente)
+    # La hora del dispositivo puede variar al recuperar una venta de la cola antigua.
+    # En pagos divididos prevalecen las partidas, no la suma aproximada del navegador.
+    omitir = ("fecha_cobro_local", "monto_recibido") if data.pagos else ("fecha_cobro_local",)
+    huella = huella_solicitud(data, omitir=omitir)
+    existente = _venta_repetida(db, data, usuario_id, huella)
+    if existente:
+        return existente
 
     _validar_cobro_local(db, data)
 
@@ -420,10 +484,10 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     else:
         validar_metodo_terminal(metodo_principal, data.terminal)
         # Single payment
+        if (data.monto_recibido >= LIMITE_IMPORTE
+                or data.monto_recibido != data.monto_recibido.quantize(CENTAVO)):
+            raise ValueError("Revisa el monto recibido. Usa hasta dos decimales")
         if metodo_principal == MetodoPago.EFECTIVO:
-            if (data.monto_recibido >= LIMITE_IMPORTE
-                    or data.monto_recibido != data.monto_recibido.quantize(CENTAVO)):
-                raise ValueError("Revisa el monto en efectivo. Usa hasta dos decimales")
             if data.monto_recibido < total:
                 raise ValueError(
                     f"Monto recibido ({data.monto_recibido}) menor al total ({total})"
@@ -437,6 +501,7 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
             folio=folio,
             serie="T",
             idempotency_key=data.idempotency_key,
+            request_fingerprint=huella,
             canal=data.canal,
             cliente_id=data.cliente_id,
             usuario_id=usuario_id,
@@ -469,10 +534,9 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
                 db.flush()
             break
         except IntegrityError:
-            if data.idempotency_key:
-                existente = db.query(Venta.id).filter(Venta.idempotency_key == data.idempotency_key).scalar()
-                if existente:
-                    return obtener_venta(db, existente)
+            existente = _venta_repetida(db, data, usuario_id, huella)
+            if existente:
+                return existente
     else:
         raise ValueError("No se pudo generar un folio único, intente de nuevo")
 

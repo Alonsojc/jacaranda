@@ -1,5 +1,6 @@
 """Servicio de ventas a cafeterías con crédito."""
 
+import json
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.database import bloquear_transaccion
 from app.core.time_utils import operation_datetime, operation_today
+from app.models.auditoria import LogAuditoria
 from app.models.cafeteria import (
     CafeteriaCliente,
     CafeteriaVenta,
@@ -27,6 +29,7 @@ from app.schemas.cafeteria import (
 )
 from app.services.auditoria_service import registrar_evento
 from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
+from app.services.reintentos_service import ReintentoDistinto, huella_solicitud
 from app.services.venta_service import (
     _normalizar_fecha_db,
     _normalizar_metodo_terminal,
@@ -288,17 +291,82 @@ class PrecioCafeteriaModificado(ValueError):
     """El precio o el total actual no coincide con el que se mostró en pantalla."""
 
 
+def _entrega_repetida(
+    db: Session, data: CafeteriaVentaCreate, usuario_id: int, huella: str | None,
+) -> CafeteriaVenta | None:
+    if not data.idempotency_key:
+        return None
+    venta_id = db.query(CafeteriaVenta.id).filter(
+        CafeteriaVenta.idempotency_key == data.idempotency_key,
+    ).scalar()
+    if venta_id is None:
+        return None
+    venta = obtener_venta(db, venta_id)
+    coincide = venta.request_fingerprint == huella
+    # El cliente anterior también consulta una entrega usando solo nombre y partidas.
+    consulta_breve = data.model_fields_set <= {"idempotency_key", "cafeteria_nombre", "detalles"} and all(
+        d.precio_esperado is None for d in data.detalles
+    )
+    if venta.request_fingerprint is None or consulta_breve:
+        precios = {d.producto_id: d.precio_unitario for d in venta.detalles}
+        coincide = (
+            data.cafeteria_nombre.strip().casefold() == venta.cafeteria_nombre.strip().casefold()
+            and (data.cafeteria_id is None or data.cafeteria_id == venta.cafeteria_id)
+            and (data.total_esperado is None or data.total_esperado == venta.total)
+            and all(d.precio_esperado is None or d.precio_esperado == precios.get(d.producto_id)
+                    for d in data.detalles)
+            and sorted((d.producto_id, d.cantidad) for d in data.detalles)
+            == sorted((d.producto_id, d.cantidad) for d in venta.detalles)
+        )
+        if coincide and not consulta_breve:
+            coincide = (
+                venta.dias_credito == data.dias_credito
+                and venta.notas == data.notas
+                and (not data.contacto_nombre or _limpiar_texto(data.contacto_nombre) == venta.contacto_nombre)
+                and (not data.telefono or _limpiar_texto(data.telefono) == venta.telefono)
+                and (data.fecha_entrega is None or venta.fecha_entrega == data.fecha_entrega)
+                and all(d.tasa_iva == data.iva_factura_tasa for d in venta.detalles)
+                and _mismo_anticipo_anterior(db, venta, data)
+            )
+    if not coincide or venta.usuario_id != usuario_id or venta.estado == EstadoCuentaCafeteria.CANCELADA:
+        raise ReintentoDistinto(
+            "El intento anterior ya tiene una entrega. Revisa la cuenta y los pagos registrados "
+            "antes de continuar. No repitas el anticipo."
+        )
+    return venta
+
+
+def _mismo_anticipo_anterior(db: Session, venta: CafeteriaVenta, data: CafeteriaVentaCreate) -> bool:
+    if not venta.pagos:
+        return not data.pago_inicial
+    # El primer abono puede ser posterior al alta. Consultar el importe de apertura,
+    # nunca el saldo actual ni la fecha de captura del primer movimiento.
+    alta = db.query(LogAuditoria.datos_nuevos).filter_by(
+        modulo="cafeteria", accion="crear", entidad="cafeteria_venta", entidad_id=venta.id,
+    ).order_by(LogAuditoria.id).first()
+    try:
+        importe = Decimal(json.loads(alta[0] if alta else "{}")["monto_pagado"])
+    except (ValueError, KeyError, TypeError, ArithmeticError):
+        return False
+    if not data.pago_inicial:
+        return importe == 0
+    primero = min(venta.pagos, key=lambda p: p.id)
+    return (
+        importe == primero.monto == data.pago_inicial
+        and primero.metodo_pago == _normalizar_metodo_terminal(data.metodo_pago, data.terminal)
+        and primero.terminal == data.terminal
+        and primero.referencia == data.referencia_pago
+        and (not data.fecha_pago_inicial or operation_datetime(primero.fecha).date() == data.fecha_pago_inicial)
+    )
+
+
 def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> CafeteriaVenta:
     # El folio CAF es una sola serie, incluso entre clientes y fechas distintas.
     bloquear_transaccion(db, 674323, 1)
-    if data.idempotency_key:
-        existente = (
-            db.query(CafeteriaVenta)
-            .filter(CafeteriaVenta.idempotency_key == data.idempotency_key)
-            .first()
-        )
-        if existente:
-            return obtener_venta(db, existente.id)
+    huella = huella_solicitud(data)
+    existente = _entrega_repetida(db, data, usuario_id, huella)
+    if existente:
+        return existente
 
     fecha_entrega = _validar_fecha(data.fecha_entrega or operation_today(), "entrega")
     fecha_pago = _validar_fecha(data.fecha_pago_inicial or operation_today(), "pago")
@@ -371,6 +439,7 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
         venta = CafeteriaVenta(
             folio=_generar_folio(db),
             idempotency_key=data.idempotency_key,
+            request_fingerprint=huella,
             cafeteria_id=cafeteria.id,
             cafeteria_nombre=cafeteria.nombre,
             contacto_nombre=_limpiar_texto(data.contacto_nombre) or cafeteria.contacto_nombre,
@@ -395,14 +464,9 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
                 db.flush()
             break
         except IntegrityError:
-            if data.idempotency_key:
-                existente = (
-                    db.query(CafeteriaVenta)
-                    .filter(CafeteriaVenta.idempotency_key == data.idempotency_key)
-                    .first()
-                )
-                if existente:
-                    return obtener_venta(db, existente.id)
+            existente = _entrega_repetida(db, data, usuario_id, huella)
+            if existente:
+                return existente
     else:
         raise ValueError("No se pudo generar folio único de cafetería")
 

@@ -10,7 +10,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ALEMBIC_HEAD = "7c91b5d8f403 (head)"
+ALEMBIC_HEAD = "e13457a8c962 (head)"
 
 
 def _run(command: list[str], database_url: str) -> subprocess.CompletedProcess[str]:
@@ -73,6 +73,30 @@ def test_alembic_upgrade_head_on_clean_database(tmp_path):
     assert {"retiros", "fondo_entregado", "recibido_por"}.issubset(corte_columns)
     assert "fecha_entrega" in cafeteria_columns
     assert "idempotency_key" in pago_cafeteria_columns
+
+
+def test_actualizacion_reintentos_conserva_datos_anteriores_y_nuevos(tmp_path):
+    ruta = tmp_path / "reintentos.db"
+    url = f"sqlite:///{ruta}"
+    anterior = "7c91b5d8f403"
+    tablas = ("ventas", "cafeteria_ventas", "pedidos")
+    with sqlite3.connect(ruta) as conn:
+        for tabla in tablas:
+            conn.execute(f"CREATE TABLE {tabla}(id INTEGER PRIMARY KEY)")
+            conn.execute(f"INSERT INTO {tabla} VALUES (1)")
+    alembic = [sys.executable, "-m", "alembic"]
+    _run([*alembic, "stamp", anterior], url)
+    _run([*alembic, "upgrade", "head"], url)
+    with sqlite3.connect(ruta) as conn:
+        for tabla in tablas:
+            conn.execute(f"INSERT INTO {tabla}(id, request_fingerprint) VALUES (2, ?)", ("a" * 64,))
+    _run([*alembic, "downgrade", anterior], url)
+    _run([*alembic, "upgrade", "head"], url)
+    with sqlite3.connect(ruta) as conn:
+        for tabla in tablas:
+            assert conn.execute(f"SELECT id, request_fingerprint FROM {tabla} ORDER BY id").fetchall() == [
+                (1, None), (2, "a" * 64),
+            ]
 
 
 def test_alembic_upgrade_head_on_precreated_schema(tmp_path):

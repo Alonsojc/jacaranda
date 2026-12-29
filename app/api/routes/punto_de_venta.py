@@ -13,6 +13,7 @@ from app.core.dependencies import (
     disabled_modules, get_current_user, require_admin_or_override, require_permission, require_role,
 )
 from app.models.usuario import RolUsuario, Usuario
+from app.services.reintentos_service import ReintentoDistinto
 from app.models.venta import CorteCaja, MetodoPago
 from app.models.gasto_fijo import GastoFijo
 from app.services.auditoria_service import registrar_evento
@@ -80,6 +81,9 @@ def crear_venta(
 ):
     try:
         return svc.procesar_venta(db, data, user.id)
+    except ReintentoDistinto as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=e.detalle()) from e
     except svc.VentaRequiereRevision as e:
         raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
