@@ -167,10 +167,10 @@ jobs:
           cache: pip
       - name: Install test dependencies
         run: python -m pip install -r requirements.txt pytest
-      - name: Verify additive migration and concurrent clock imports
+      - name: Verify migration and concurrent clock, sale and payment operations
         env:
           ASISTENCIA_TEST_DATABASE_URL: postgresql://attendance_test:disposable-ci-only@127.0.0.1:5432/jacaranda_asistencia_test
-        run: python -m pytest tests/test_asistencia_postgres.py -q
+        run: python -m pytest tests/test_asistencia_postgres.py tests/test_operacion_postgres.py -q
 
   docker-build:
     runs-on: ubuntu-latest

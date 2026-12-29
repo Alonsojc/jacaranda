@@ -483,6 +483,10 @@ def _validar_caja_ingrediente(
     if ingrediente_id is None:
         return
     ingrediente = db.query(Ingrediente).filter(Ingrediente.id == ingrediente_id).first()
+    _validar_empaque(ingrediente, caja_cantidad)
+
+
+def _validar_empaque(ingrediente: Ingrediente | None, caja_cantidad: Decimal | None) -> None:
     if not ingrediente or not ingrediente.activo:
         raise ValueError("Caja/empaque no encontrado o inactivo")
     if ingrediente.unidad_medida not in (
@@ -734,74 +738,118 @@ def registrar_movimiento(
     if sum(targets) != 1:
         raise ValueError("Debe especificar exactamente un ingrediente o producto")
 
-    # Actualizar stock
-    es_entrada = data.tipo.value.startswith("entrada")
-    cantidad = data.cantidad if es_entrada else -data.cantidad
-    movimiento_data = data.model_dump()
-    es_merma = data.tipo in (
-        TipoMovimiento.SALIDA_MERMA,
-        TipoMovimiento.SALIDA_CADUCIDAD,
-    )
-
     if data.ingrediente_id is not None:
-        ingrediente = db.query(Ingrediente).filter(
-            Ingrediente.id == data.ingrediente_id
-        ).with_for_update().first()
-        if not ingrediente:
+        destino = db.query(Ingrediente).filter(Ingrediente.id == data.ingrediente_id).with_for_update().first()
+        if not destino:
             raise ValueError("Ingrediente no encontrado")
-        nuevo_stock = ingrediente.stock_actual + cantidad
-        if nuevo_stock < 0 and not permitir_stock_negativo:
-            raise ValueError("Stock insuficiente de ingrediente")
-        ingrediente.stock_actual = nuevo_stock
-        if es_entrada and data.costo_unitario:
-            ingrediente.costo_unitario = data.costo_unitario
-        if es_merma and not data.costo_unitario:
-            movimiento_data["costo_unitario"] = ingrediente.costo_unitario or Decimal("0")
-
-    if data.producto_id is not None:
-        producto = db.query(Producto).filter(
-            Producto.id == data.producto_id
-        ).with_for_update().first()
-        if not producto:
+    else:
+        destino = db.query(Producto).filter(Producto.id == data.producto_id).with_for_update().first()
+        if not destino:
             raise ValueError("Producto no encontrado")
-        nuevo_stock = producto.stock_actual + cantidad
-        if nuevo_stock < 0 and not permitir_stock_negativo:
-            raise ValueError("Stock insuficiente de producto")
-        producto.stock_actual = nuevo_stock
-        if es_merma and not data.costo_unitario:
-            movimiento_data["costo_unitario"] = producto.costo_produccion or Decimal("0")
 
-    movimiento = MovimientoInventario(
-        **movimiento_data, usuario_id=usuario_id,
-    )
-    db.add(movimiento)
-    db.flush()
-    if usuario_id:
-        from app.services.auditoria_service import registrar_evento
-
-        registrar_evento(
-            db,
-            usuario_id=usuario_id,
-            usuario_nombre=None,
-            accion=data.tipo.value,
-            modulo="inventario",
-            entidad="movimiento_inventario",
-            entidad_id=movimiento.id,
-            datos_nuevos={
-                "ingrediente_id": data.ingrediente_id,
-                "producto_id": data.producto_id,
-                "cantidad": data.cantidad,
-                "costo_unitario": movimiento_data["costo_unitario"],
-                "referencia": data.referencia,
-                "notas": data.notas,
-            },
-            commit=False,
-        )
-
+    movimiento = _aplicar_movimiento(destino, data, usuario_id, permitir_stock_negativo)
+    _guardar_movimientos(db, [movimiento], usuario_id)
     if commit:
         db.commit()
         db.refresh(movimiento)
     return movimiento
+
+
+def _aplicar_movimiento(
+    destino: Producto | Ingrediente,
+    data: MovimientoCreate,
+    usuario_id: int | None,
+    permitir_stock_negativo: bool,
+) -> MovimientoInventario:
+    """Aplica una partida al destino ya bloqueado por la transacción."""
+    es_entrada = data.tipo.value.startswith("entrada")
+    nuevo_stock = destino.stock_actual + (data.cantidad if es_entrada else -data.cantidad)
+    if nuevo_stock < 0 and not permitir_stock_negativo:
+        tipo = "ingrediente" if isinstance(destino, Ingrediente) else "producto"
+        raise ValueError(f"Stock insuficiente de {tipo}")
+    destino.stock_actual = nuevo_stock
+    if isinstance(destino, Ingrediente) and es_entrada and data.costo_unitario:
+        destino.costo_unitario = data.costo_unitario
+
+    movimiento = MovimientoInventario(**data.model_dump(), usuario_id=usuario_id)
+    if data.tipo in (TipoMovimiento.SALIDA_MERMA, TipoMovimiento.SALIDA_CADUCIDAD) and not data.costo_unitario:
+        costo = destino.costo_unitario if isinstance(destino, Ingrediente) else destino.costo_produccion
+        movimiento.costo_unitario = costo or Decimal("0")
+    return movimiento
+
+
+def _guardar_movimientos(
+    db: Session, movimientos: list[MovimientoInventario], usuario_id: int | None,
+) -> None:
+    db.add_all(movimientos)
+    db.flush()  # Cada registro de auditoría necesita el ID de su propio movimiento.
+    if not usuario_id:
+        return
+    from app.models.usuario import Usuario
+    from app.services.auditoria_service import registrar_evento
+
+    usuario = db.get(Usuario, usuario_id)
+    for mov in movimientos:
+        registrar_evento(
+            db,
+            usuario_id=usuario_id,
+            usuario_nombre=usuario.nombre if usuario else None,
+            accion=mov.tipo.value,
+            modulo="inventario",
+            entidad="movimiento_inventario",
+            entidad_id=mov.id,
+            datos_nuevos={
+                "ingrediente_id": mov.ingrediente_id,
+                "producto_id": mov.producto_id,
+                "cantidad": mov.cantidad,
+                "costo_unitario": mov.costo_unitario,
+                "referencia": mov.referencia,
+                "notas": mov.notas,
+            },
+            commit=False,
+            diferir_flush=True,
+        )
+    db.flush()
+
+
+def bloquear_productos(db: Session, ids: set[int]) -> dict[int, Producto]:
+    """Adquirir siempre los bloqueos en el mismo orden, sin cambiar el orden del ticket."""
+    productos = db.query(Producto).filter(Producto.id.in_(ids)).order_by(
+        Producto.id,
+    ).populate_existing().with_for_update().all()
+    return {p.id: p for p in productos}
+
+
+def registrar_movimientos_venta(
+    db: Session,
+    partidas: list[tuple[Producto, Decimal]],
+    referencia: str,
+    usuario_id: int | None,
+    *,
+    tipo: TipoMovimiento = TipoMovimiento.SALIDA_VENTA,
+    notas: str | None = None,
+) -> None:
+    """Productos de bloquear_productos y sus empaques, sin confirmar la transacción."""
+    caja_ids = {p.caja_ingrediente_id for p, _ in partidas if p.caja_ingrediente_id and p.caja_cantidad > 0}
+    cajas = {}
+    if caja_ids:
+        cajas = {c.id: c for c in db.query(Ingrediente).filter(Ingrediente.id.in_(caja_ids)).order_by(
+            Ingrediente.id,
+        ).populate_existing().with_for_update().all()}
+        for caja_id in caja_ids:
+            _validar_empaque(cajas.get(caja_id), None)
+
+    movimientos = []
+    for producto, cantidad in partidas:
+        salida = MovimientoCreate(tipo=tipo, producto_id=producto.id, cantidad=cantidad,
+                                  referencia=referencia, notas=notas)
+        movimientos.append(_aplicar_movimiento(producto, salida, usuario_id, permitir_stock_negativo=True))
+        empaque = _movimiento_empaque(producto, cantidad, referencia, tipo)
+        if empaque:
+            movimientos.append(_aplicar_movimiento(
+                cajas[empaque.ingrediente_id], empaque, usuario_id, permitir_stock_negativo=True,
+            ))
+    _guardar_movimientos(db, movimientos, usuario_id)
 
 
 def registrar_compra_productos(
@@ -814,18 +862,8 @@ def registrar_compra_productos(
     if len(producto_ids) != len(set(producto_ids)):
         raise ValueError("Cada producto debe aparecer una sola vez en la compra")
 
-    productos = (
-        db.query(Producto)
-        .filter(
-            Producto.id.in_(producto_ids),
-            Producto.activo.is_(True),
-        )
-        .order_by(Producto.id)
-        .with_for_update()
-        .all()
-    )
-    productos_por_id = {producto.id: producto for producto in productos}
-    faltantes = sorted(set(producto_ids) - set(productos_por_id))
+    productos_por_id = bloquear_productos(db, set(producto_ids))
+    faltantes = sorted(set(producto_ids) - {pid for pid, p in productos_por_id.items() if p.activo})
     if faltantes:
         raise ValueError(
             "Productos no encontrados o inactivos: "
@@ -837,13 +875,14 @@ def registrar_compra_productos(
     detalles = []
     stocks_anteriores = {}
     total_piezas = 0
+    movimientos = []
 
     for item in data.items:
         producto = productos_por_id[item.producto_id]
         stock_anterior = Decimal(str(producto.stock_actual or 0))
         stocks_anteriores[str(producto.id)] = str(stock_anterior)
-        registrar_movimiento(
-            db,
+        movimientos.append(_aplicar_movimiento(
+            producto,
             MovimientoCreate(
                 tipo=TipoMovimiento.ENTRADA_COMPRA,
                 producto_id=producto.id,
@@ -853,8 +892,8 @@ def registrar_compra_productos(
                 notas=notas,
             ),
             usuario_id,
-            commit=False,
-        )
+            permitir_stock_negativo=False,
+        ))
         total_piezas += item.cantidad
         detalles.append({
             "producto_id": producto.id,
@@ -866,6 +905,7 @@ def registrar_compra_productos(
 
     from app.services.auditoria_service import registrar_evento
 
+    _guardar_movimientos(db, movimientos, usuario_id)
     registrar_evento(
         db,
         usuario_id=usuario_id,
@@ -908,24 +948,29 @@ def registrar_empaque_producto(
     permitir_stock_negativo: bool = True,
 ) -> MovimientoInventario | None:
     """Registra consumo/devolución del empaque ligado a un producto."""
+    empaque = _movimiento_empaque(producto, cantidad_productos, referencia, tipo)
+    if not empaque:
+        return None
+    _validar_caja_ingrediente(db, empaque.ingrediente_id, producto.caja_cantidad)
+    return registrar_movimiento(
+        db, empaque, usuario_id, commit=commit, permitir_stock_negativo=permitir_stock_negativo,
+    )
+
+
+def _movimiento_empaque(
+    producto: Producto, cantidad_productos: Decimal, referencia: str, tipo: TipoMovimiento,
+) -> MovimientoCreate | None:
     caja_id = producto.caja_ingrediente_id
     caja_cantidad = Decimal(str(producto.caja_cantidad or 0))
     cantidad_productos = Decimal(str(cantidad_productos or 0))
     if not caja_id or caja_cantidad <= 0 or cantidad_productos <= 0:
         return None
-    _validar_caja_ingrediente(db, caja_id, caja_cantidad)
-    return registrar_movimiento(
-        db,
-        MovimientoCreate(
-            tipo=tipo,
-            ingrediente_id=caja_id,
-            cantidad=caja_cantidad * cantidad_productos,
-            referencia=referencia,
-            notas=f"Empaque para {producto.nombre}",
-        ),
-        usuario_id,
-        commit=commit,
-        permitir_stock_negativo=permitir_stock_negativo,
+    return MovimientoCreate(
+        tipo=tipo,
+        ingrediente_id=caja_id,
+        cantidad=caja_cantidad * cantidad_productos,
+        referencia=referencia,
+        notas=f"Empaque para {producto.nombre}",
     )
 
 

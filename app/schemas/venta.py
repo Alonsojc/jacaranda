@@ -23,8 +23,8 @@ def _cantidad_entera(v) -> int:
 
 class DetalleVentaCreate(BaseModel):
     producto_id: int
-    cantidad: int = Field(..., gt=0)
-    descuento: Decimal = Field(default=Decimal("0"), ge=0)
+    cantidad: int = Field(..., gt=0, lt=1_000_000)
+    descuento: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
 
     @field_validator("cantidad", mode="before")
     @classmethod

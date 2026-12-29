@@ -1,0 +1,137 @@
+"""Los importes, existencias y movimientos deben coincidir con el ticket."""
+
+import json
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import event
+
+from app.models.auditoria import LogAuditoria
+from app.models.inventario import Ingrediente, MovimientoInventario, Producto, UnidadMedida
+from app.models.venta import Venta
+from app.schemas.venta import VentaCreate, VentaResponse
+from app.services import venta_service
+
+
+def catalogo(db, cantidad):
+    caja = Ingrediente(nombre="Caja común", unidad_medida=UnidadMedida.CAJA,
+                       es_empaque=True, stock_actual=200)
+    db.add(caja)
+    db.flush()
+    productos = [
+        Producto(codigo=f"PAN-{i}", nombre=f"Pan {i}", precio_unitario=Decimal("22.50"),
+                 precio_cdmx=30, stock_actual=10, caja_ingrediente_id=caja.id,
+                 caja_cantidad=Decimal("0.5"))
+        for i in range(cantidad)
+    ]
+    db.add_all(productos)
+    db.commit()
+    return caja.id, [p.id for p in productos]
+
+
+@pytest.mark.parametrize("descuento,estado", [("35", 400), ("22.51", 400), ("0.001", 422)])
+def test_el_descuento_no_pasa_a_otro_producto(db, client, auth_headers, descuento, estado):
+    caja_id, ids = catalogo(db, 2)
+    respuesta = client.post("/api/v1/punto-de-venta/ventas", headers=auth_headers, json={
+        "detalles": [
+            {"producto_id": ids[0], "cantidad": 1, "descuento": descuento},
+            {"producto_id": ids[1], "cantidad": 2},
+        ],
+        "monto_recibido": 100,
+    })
+    assert respuesta.status_code == estado
+    if estado == 400:
+        assert "descuento" in respuesta.json()["detail"].lower()
+    db.expire_all()
+    assert db.query(Venta).count() == db.query(MovimientoInventario).count() == 0
+    assert db.get(Ingrediente, caja_id).stock_actual == 200
+    assert [db.get(Producto, pid).stock_actual for pid in ids] == [10, 10]
+
+
+@pytest.mark.parametrize("cantidad", [1, 15])
+def test_cobro_en_lote_conserva_partidas_empaques_y_bitacora(db, admin_user, cantidad):
+    caja_id, ids = catalogo(db, cantidad)
+    usuario_id = admin_user.id
+    partidas = [{"producto_id": pid, "cantidad": 1, "descuento": "0.25"} for pid in reversed(ids)]
+    partidas.append({"producto_id": ids[0], "cantidad": 2, "descuento": "45.00"})
+    data = VentaCreate(detalles=partidas, monto_recibido=1000, idempotency_key="ticket-prueba")
+    db.expunge_all()
+    consultas = []
+
+    def registrar(conn, cursor, sql, params, context, many):
+        if sql.lstrip().upper().startswith("SELECT"):
+            consultas.append(sql)
+
+    event.listen(db.get_bind(), "before_cursor_execute", registrar)
+    try:
+        respuesta = VentaResponse.model_validate(venta_service.procesar_venta(db, data, usuario_id))
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", registrar)
+
+    assert respuesta.total == Decimal("22.25") * cantidad
+    assert respuesta.cambio == 1000 - respuesta.total
+    assert len(respuesta.detalles) == cantidad + 1
+    assert all(d.producto_nombre for d in respuesta.detalles)
+    assert sorted(d.subtotal for d in respuesta.detalles) == [0] + [Decimal("22.25")] * cantidad
+    repetida = venta_service.procesar_venta(db, data, usuario_id)
+    assert repetida.id == respuesta.id
+    assert db.query(Venta).count() == 1
+    assert db.get(Ingrediente, caja_id).stock_actual == 200 - Decimal("0.5") * (cantidad + 2)
+    assert [db.get(Producto, pid).stock_actual for pid in ids] == [7] + [9] * (cantidad - 1)
+
+    movimientos = db.query(MovimientoInventario).all()
+    eventos = db.query(LogAuditoria).filter_by(entidad="movimiento_inventario").all()
+    assert len(movimientos) == len(eventos) == 2 * (cantidad + 1)
+    por_id = {e.entidad_id: e for e in eventos}
+    for mov in movimientos:
+        entrada = por_id[mov.id]
+        assert entrada.usuario_nombre == "Admin Test"
+        datos = json.loads(entrada.datos_nuevos)
+        assert datos["producto_id"] == mov.producto_id
+        assert datos["ingrediente_id"] == mov.ingrediente_id
+        assert Decimal(datos["cantidad"]) == mov.cantidad
+        assert datos["referencia"] == mov.referencia == f"Venta {respuesta.folio}"
+        assert datos["notas"] == mov.notas
+    assert len(consultas) <= 7
+    venta_service.cancelar_venta(db, respuesta.id, usuario_id, motivo="Prueba controlada")
+    assert db.get(Ingrediente, caja_id).stock_actual == 200
+    assert all(db.get(Producto, pid).stock_actual == 10 for pid in ids)
+    assert db.query(MovimientoInventario).count() == 4 * (cantidad + 1)
+
+
+def test_se_valida_el_descuento_con_el_precio_del_canal(db, admin_user):
+    _, ids = catalogo(db, 1)
+    data = VentaCreate(canal="cdmx", monto_recibido=10, detalles=[
+        {"producto_id": ids[0], "cantidad": 1, "descuento": "25.50"},
+    ])
+    venta = venta_service.procesar_venta(db, data, admin_user.id)
+    assert (venta.total, venta.cambio) == (Decimal("4.50"), Decimal("5.50"))
+
+
+def test_si_falla_un_empaque_no_queda_una_venta_parcial(db, admin_user):
+    caja_id, ids = catalogo(db, 2)
+    db.get(Ingrediente, caja_id).activo = False
+    db.commit()
+    data = VentaCreate(monto_recibido=100, detalles=[{"producto_id": pid, "cantidad": 1} for pid in ids])
+    with pytest.raises(ValueError, match="empaque"):
+        venta_service.procesar_venta(db, data, admin_user.id)
+    db.rollback()
+    assert db.query(Venta).count() == db.query(MovimientoInventario).count() == 0
+    assert db.get(Ingrediente, caja_id).stock_actual == 200
+    assert [db.get(Producto, pid).stock_actual for pid in ids] == [10, 10]
+
+
+def test_error_de_auditoria_revierte_productos_empaques_y_ticket(db, admin_user, monkeypatch):
+    caja_id, ids = catalogo(db, 2)
+    data = VentaCreate(monto_recibido=100, detalles=[{"producto_id": pid, "cantidad": 1} for pid in ids])
+
+    def falla(*args, **kwargs):
+        raise RuntimeError("Bitácora no disponible")
+
+    monkeypatch.setattr("app.services.auditoria_service.registrar_evento", falla)
+    with pytest.raises(RuntimeError, match="Bitácora"):
+        venta_service.procesar_venta(db, data, admin_user.id)
+    db.rollback()
+    assert db.query(Venta).count() == db.query(MovimientoInventario).count() == 0
+    assert db.get(Ingrediente, caja_id).stock_actual == 200
+    assert [db.get(Producto, pid).stock_actual for pid in ids] == [10, 10]

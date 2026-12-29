@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.core.database import bloquear_transaccion
 from app.core.time_utils import operation_datetime, operation_today
 from app.models.cafeteria import (
     CafeteriaCliente,
@@ -16,7 +17,7 @@ from app.models.cafeteria import (
     EstadoCuentaCafeteria,
     PagoCafeteriaVenta,
 )
-from app.models.inventario import Producto, TipoMovimiento
+from app.models.inventario import TipoMovimiento
 from app.schemas.cafeteria import (
     CafeteriaClienteCreate,
     CafeteriaClienteUpdate,
@@ -24,9 +25,8 @@ from app.schemas.cafeteria import (
     FechaEntregaCafeteriaUpdate,
     PagoCafeteriaCreate,
 )
-from app.schemas.inventario import MovimientoCreate
 from app.services.auditoria_service import registrar_evento
-from app.services.inventario_service import registrar_empaque_producto, registrar_movimiento
+from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
 from app.services.venta_service import (
     _normalizar_fecha_db,
     _normalizar_metodo_terminal,
@@ -56,7 +56,7 @@ def _estado_por_montos(total: Decimal, pagado: Decimal) -> EstadoCuentaCafeteria
 
 
 def _generar_folio(db: Session) -> str:
-    ultima = db.query(CafeteriaVenta).order_by(CafeteriaVenta.id.desc()).first()
+    ultima = db.query(CafeteriaVenta.id, CafeteriaVenta.folio).order_by(CafeteriaVenta.id.desc()).first()
     if not ultima:
         numero = 1
     else:
@@ -272,7 +272,19 @@ def obtener_venta(db: Session, venta_id: int) -> CafeteriaVenta:
     return venta
 
 
+def _bloquear_venta(db: Session, venta_id: int) -> CafeteriaVenta:
+    # Una lectura previa en esta sesión puede ser anterior al último abono o cancelación.
+    venta = db.query(CafeteriaVenta).filter(
+        CafeteriaVenta.id == venta_id,
+    ).populate_existing().with_for_update().first()
+    if not venta:
+        raise ValueError("Venta de cafetería no encontrada")
+    return venta
+
+
 def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> CafeteriaVenta:
+    # El folio CAF es una sola serie, incluso entre clientes y fechas distintas.
+    bloquear_transaccion(db, 674323, 1)
     if data.idempotency_key:
         existente = (
             db.query(CafeteriaVenta)
@@ -289,21 +301,15 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
     iva_0_total = Decimal("0")
     iva_16_total = Decimal("0")
     detalles: list[DetalleCafeteriaVenta] = []
-    productos_por_id: dict[int, Producto] = {}
+    productos_por_id = bloquear_productos(db, {item.producto_id for item in data.detalles})
     tasa_factura = Decimal(str(data.iva_factura_tasa or 0)).quantize(CENTAVO)
 
     for item in data.detalles:
-        producto = (
-            db.query(Producto)
-            .filter(Producto.id == item.producto_id)
-            .with_for_update()
-            .first()
-        )
+        producto = productos_por_id.get(item.producto_id)
         if not producto:
             raise ValueError(f"Producto ID {item.producto_id} no encontrado")
         if not producto.activo:
             raise ValueError(f"Producto '{producto.nombre}' no está activo")
-        productos_por_id[producto.id] = producto
 
         cantidad = Decimal(str(item.cantidad))
         precio = Decimal(producto.precio_cafeteria or producto.precio_unitario or 0)
@@ -335,6 +341,8 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
     iva_16_total = _q(iva_16_total)
     total_impuestos = iva_16_total
     total = _q(subtotal_total + total_impuestos)
+    if total >= Decimal("1e12"):
+        raise ValueError("El total supera el importe máximo permitido")
     pago_inicial = _q(Decimal(data.pago_inicial or 0))
     if pago_inicial > total:
         raise ValueError("El pago inicial no puede ser mayor al total")
@@ -366,12 +374,12 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
             fecha_credito=fecha_credito,
             notas=data.notas,
         )
-        db.add(venta)
         try:
-            db.flush()
+            with db.begin_nested():
+                db.add(venta)
+                db.flush()
             break
         except IntegrityError:
-            db.rollback()
             if data.idempotency_key:
                 existente = (
                     db.query(CafeteriaVenta)
@@ -384,31 +392,12 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
         raise ValueError("No se pudo generar folio único de cafetería")
 
     for detalle in detalles:
-        producto = productos_por_id.get(detalle.producto_id)
         detalle.venta_id = venta.id
         db.add(detalle)
-        registrar_movimiento(
-            db,
-            MovimientoCreate(
-                tipo=TipoMovimiento.SALIDA_VENTA,
-                producto_id=detalle.producto_id,
-                cantidad=detalle.cantidad,
-                referencia=f"Cafetería {venta.folio}",
-            ),
-            usuario_id,
-            commit=False,
-            permitir_stock_negativo=True,
-        )
-        if producto:
-            registrar_empaque_producto(
-                db,
-                producto,
-                Decimal(str(detalle.cantidad)),
-                referencia=f"Cafetería {venta.folio}",
-                usuario_id=usuario_id,
-                commit=False,
-                permitir_stock_negativo=True,
-            )
+    registrar_movimientos_venta(
+        db, [(productos_por_id[d.producto_id], d.cantidad) for d in detalles],
+        referencia=f"Cafetería {venta.folio}", usuario_id=usuario_id,
+    )
 
     if pago_inicial > 0:
         metodo_pago = _normalizar_metodo_terminal(data.metodo_pago, data.terminal)
@@ -447,8 +436,9 @@ def crear_venta(db: Session, data: CafeteriaVentaCreate, usuario_id: int) -> Caf
         },
         commit=False,
     )
+    venta_id = venta.id
     db.commit()
-    return obtener_venta(db, venta.id)
+    return obtener_venta(db, venta_id)
 
 
 def listar_ventas(
@@ -543,9 +533,7 @@ def actualizar_fecha_entrega(
     db: Session, venta_id: int, data: FechaEntregaCafeteriaUpdate, usuario_id: int,
 ) -> CafeteriaVenta:
     fecha = _validar_fecha(data.fecha_entrega, "entrega")
-    venta = db.query(CafeteriaVenta).filter(CafeteriaVenta.id == venta_id).with_for_update().first()
-    if not venta:
-        raise ValueError("Venta de cafetería no encontrada")
+    venta = _bloquear_venta(db, venta_id)
     if venta.estado == EstadoCuentaCafeteria.CANCELADA:
         raise ValueError("No se puede cambiar una entrega cancelada")
     antes = {"fecha_entrega": venta.fecha_entrega, "fecha_credito": venta.fecha_credito}
@@ -581,14 +569,7 @@ def _pago_repetido(db: Session, venta_id: int, data: PagoCafeteriaCreate):
 
 
 def registrar_pago(db: Session, venta_id: int, data: PagoCafeteriaCreate, usuario_id: int) -> CafeteriaVenta:
-    venta = (
-        db.query(CafeteriaVenta)
-        .filter(CafeteriaVenta.id == venta_id)
-        .with_for_update()
-        .first()
-    )
-    if not venta:
-        raise ValueError("Venta de cafetería no encontrada")
+    venta = _bloquear_venta(db, venta_id)
     repetido = _pago_repetido(db, venta_id, data)
     if repetido:
         return repetido
@@ -667,40 +648,24 @@ def cancelar_venta(
     motivo_limpio = (motivo or "").strip()
     if len(motivo_limpio) < 5:
         raise ValueError("El motivo de cancelación es obligatorio")
-    venta = obtener_venta(db, venta_id)
+    venta = _bloquear_venta(db, venta_id)
     if venta.estado == EstadoCuentaCafeteria.CANCELADA:
-        return venta
+        return obtener_venta(db, venta_id)
     antes = {
         "estado": venta.estado.value,
         "monto_pagado": str(venta.monto_pagado),
         "total": str(venta.total),
     }
     venta.estado = EstadoCuentaCafeteria.CANCELADA
-    for detalle in venta.detalles:
-        producto = detalle.producto
-        registrar_movimiento(
-            db,
-            MovimientoCreate(
-                tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
-                producto_id=detalle.producto_id,
-                cantidad=detalle.cantidad,
-                referencia=f"Cancelación cafetería {venta.folio}",
-            ),
-            usuario_id,
-            commit=False,
-            permitir_stock_negativo=True,
-        )
-        if producto:
-            registrar_empaque_producto(
-                db,
-                producto,
-                Decimal(str(detalle.cantidad)),
-                referencia=f"Cancelación cafetería {venta.folio}",
-                usuario_id=usuario_id,
-                tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
-                commit=False,
-                permitir_stock_negativo=True,
-            )
+    ids = {d.producto_id for d in venta.detalles}
+    productos = bloquear_productos(db, ids)
+    if len(productos) != len(ids):
+        raise ValueError("Producto no encontrado")
+    registrar_movimientos_venta(
+        db, [(productos[d.producto_id], d.cantidad) for d in venta.detalles],
+        referencia=f"Cancelación cafetería {venta.folio}", usuario_id=usuario_id,
+        tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
+    )
     registrar_evento(
         db,
         usuario_id=usuario_id,
@@ -739,7 +704,7 @@ def _rango_mes(mes: str | None = None) -> tuple[date, date]:
 
 
 def _reporte(db: Session, inicio: date, fin: date) -> dict:
-    ventas = listar_ventas(db, inicio, fin, limit=1000)
+    ventas = listar_ventas(db, inicio, fin, limit=None)
     ventas_validas = [v for v in ventas if v.estado != EstadoCuentaCafeteria.CANCELADA]
     total_llevado = _q(sum((Decimal(v.total or 0) for v in ventas_validas), Decimal("0")))
     total_pagado = _q(sum((Decimal(v.monto_pagado or 0) for v in ventas_validas), Decimal("0")))

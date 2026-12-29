@@ -18,6 +18,7 @@ from app.models.inventario import Producto
 from app.models.usuario import RolUsuario, Usuario
 from app.models.venta import MetodoPago, TerminalPago
 from app.services import cafeteria_export_service as exports
+from app.services import cafeteria_service
 
 
 @pytest.fixture
@@ -29,6 +30,24 @@ def cartera(db, admin_user):
     db.add_all([a, b, p])
     db.commit()
     return a, b, p, admin_user
+
+
+def test_reporte_mensual_no_trunca_la_entrega_1001(db, cartera):
+    cliente, _, _, usuario = cartera
+    fecha = datetime(2026, 11, 2, 14)
+    db.add_all(
+        CafeteriaVenta(
+            folio=f"CAF-{i:08d}", cafeteria_id=cliente.id, cafeteria_nombre=cliente.nombre,
+            usuario_id=usuario.id, fecha=fecha, subtotal=5, total=5, monto_pagado=1,
+            estado=EstadoCuentaCafeteria.CANCELADA if i == 1002 else EstadoCuentaCafeteria.PARCIAL,
+        ) for i in range(1, 1003)
+    )
+    db.commit()
+    reporte = cafeteria_service.reporte_mensual(db, "2026-11")
+    assert len(reporte["entregas"]) == 1001
+    assert reporte["total_llevado"] == 5005
+    assert reporte["total_pagado"] == 1001
+    assert reporte["saldo_pendiente"] == 4004
 
 
 def pedido(db, cartera, *, cliente=None, pagado=0, cancelado=False, legado=False, entrega=True):

@@ -22,7 +22,7 @@ def _cantidad_entera(v) -> int:
 
 class DetalleCafeteriaCreate(BaseModel):
     producto_id: int = Field(..., gt=0)
-    cantidad: int = Field(..., gt=0)
+    cantidad: int = Field(..., gt=0, lt=1_000_000)
 
     @field_validator("cantidad", mode="before")
     @classmethod

@@ -19,8 +19,7 @@ from app.models.venta import (
 from app.models.inventario import Producto, TipoMovimiento
 from app.models.cliente import Cliente
 from app.schemas.venta import VentaCreate, CorteCajaCreate, CorteCajaUpdate
-from app.schemas.inventario import MovimientoCreate
-from app.services.inventario_service import registrar_empaque_producto, registrar_movimiento
+from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
 from app.services.auditoria_service import registrar_evento
 from app.services.resguardo_service import bloquear_resguardo, validar_cambio_retiro
 from app.services.pago_metodos import (
@@ -91,7 +90,7 @@ def _terminal_por_defecto_pago(metodo: MetodoPago, terminal: TerminalPago | None
 def _generar_folio(db: Session, serie: str = "T") -> str:
     """Genera folio secuencial por serie."""
     ultima_venta = (
-        db.query(Venta)
+        db.query(Venta.folio)
         .filter(Venta.serie == serie)
         .order_by(Venta.id.desc())
         .first()
@@ -205,14 +204,13 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     3. Descuenta inventario
     4. Genera ticket
     """
-    if data.idempotency_key:
-        venta_existente = db.query(Venta).filter(
-            Venta.idempotency_key == data.idempotency_key
-        ).first()
-        if venta_existente:
-            return venta_existente
-
+    # La segunda caja que reintenta espera el resultado de la primera antes de validar el turno.
     bloquear_dia_caja(db, _hoy_operacion())
+    if data.idempotency_key:
+        existente = db.query(Venta.id).filter(Venta.idempotency_key == data.idempotency_key).scalar()
+        if existente:
+            return obtener_venta(db, existente)
+
     _validar_cobro_local(db, data)
 
     cliente_lealtad = None
@@ -269,20 +267,17 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
 
     detalles = []
     stock_por_producto: dict[int, dict] = {}
-    productos_por_id: dict[int, Producto] = {}
+    productos_por_id = bloquear_productos(db, {item.producto_id for item in data.detalles})
     tasa_factura_pos = Decimal(str(data.iva_factura_tasa or Decimal("0"))).quantize(
         Decimal("0.01")
     )
 
     for item in data.detalles:
-        producto = db.query(Producto).filter(
-            Producto.id == item.producto_id
-        ).with_for_update().first()
+        producto = productos_por_id.get(item.producto_id)
         if not producto:
             raise ValueError(f"Producto ID {item.producto_id} no encontrado")
         if not producto.activo:
             raise ValueError(f"Producto '{producto.nombre}' no está activo")
-        productos_por_id[producto.id] = producto
         stock_antes = Decimal(str(producto.stock_actual or 0))
         cantidad_solicitada = Decimal(str(item.cantidad))
         stock_info = stock_por_producto.setdefault(
@@ -309,6 +304,8 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
         else:
             precio = producto.precio_unitario
         subtotal_linea = (precio * item.cantidad) - item.descuento
+        if subtotal_linea < 0:
+            raise ValueError(f"El descuento supera el importe de '{producto.nombre}'. Revisa la cantidad")
         tasa_iva = _obtener_tasa_iva_pos(tasa_factura_pos)
         monto_iva = (subtotal_linea * tasa_iva).quantize(Decimal("0.01"))
 
@@ -356,6 +353,8 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     else:
         total_impuestos = iva_16_total
     total = subtotal_total + total_impuestos
+    if total >= LIMITE_IMPORTE or descuento_total >= LIMITE_IMPORTE:
+        raise ValueError("El importe de la venta o el descuento supera el máximo permitido")
     if data.total_esperado is not None and total.quantize(CENTAVO) != data.total_esperado:
         raise VentaRequiereRevision(
             f"El total capturado ({data.total_esperado}) no coincide con el actual ({total}). "
@@ -463,18 +462,17 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
             notas=data.notas,
             fecha_cobro_local=data.fecha_cobro_local,
         )
-        db.add(venta)
         try:
-            db.flush()
+            # Un conflicto de folio no debe soltar los bloqueos de caja, cliente y productos.
+            with db.begin_nested():
+                db.add(venta)
+                db.flush()
             break
         except IntegrityError:
-            db.rollback()
             if data.idempotency_key:
-                venta_existente = db.query(Venta).filter(
-                    Venta.idempotency_key == data.idempotency_key
-                ).first()
-                if venta_existente:
-                    return venta_existente
+                existente = db.query(Venta.id).filter(Venta.idempotency_key == data.idempotency_key).scalar()
+                if existente:
+                    return obtener_venta(db, existente)
     else:
         raise ValueError("No se pudo generar un folio único, intente de nuevo")
 
@@ -567,32 +565,10 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
                 referencia=referencia_pago,
             ))
 
-    # Descontar inventario
-    for item in data.detalles:
-        producto = productos_por_id.get(item.producto_id)
-        mov = MovimientoCreate(
-            tipo=TipoMovimiento.SALIDA_VENTA,
-            producto_id=item.producto_id,
-            cantidad=Decimal(item.cantidad),
-            referencia=f"Venta {folio}",
-        )
-        registrar_movimiento(
-            db,
-            mov,
-            usuario_id,
-            commit=False,
-            permitir_stock_negativo=True,
-        )
-        if producto:
-            registrar_empaque_producto(
-                db,
-                producto,
-                Decimal(str(item.cantidad)),
-                referencia=f"Venta {folio}",
-                usuario_id=usuario_id,
-                commit=False,
-                permitir_stock_negativo=True,
-            )
+    registrar_movimientos_venta(
+        db, [(productos_por_id[d.producto_id], d.cantidad) for d in detalles],
+        referencia=f"Venta {folio}", usuario_id=usuario_id,
+    )
 
     if productos_sin_stock:
         registrar_evento(
@@ -625,9 +601,9 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
         from app.services.lealtad_service import acumular_puntos
         acumular_puntos(db, venta.cliente_id, venta.id, total)
 
+    venta_id = venta.id
     db.commit()
-    db.refresh(venta)
-    return venta
+    return obtener_venta(db, venta_id)
 
 
 def finalizar_pago_integrado(
@@ -820,30 +796,15 @@ def cancelar_venta(
 
     venta.estado = EstadoVenta.CANCELADA
 
-    # Devolver inventario
-    for detalle in venta.detalles:
-        producto = detalle.producto
-        mov = MovimientoCreate(
-            tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
-            producto_id=detalle.producto_id,
-            cantidad=detalle.cantidad,
-            referencia=f"Cancelación venta {venta.folio}",
-        )
-        # La devolucion suma piezas aunque persista un faltante previo.
-        registrar_movimiento(
-            db, mov, usuario_id, commit=False, permitir_stock_negativo=True,
-        )
-        if producto:
-            registrar_empaque_producto(
-                db,
-                producto,
-                Decimal(str(detalle.cantidad)),
-                referencia=f"Cancelación venta {venta.folio}",
-                usuario_id=usuario_id,
-                tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
-                commit=False,
-                permitir_stock_negativo=True,
-            )
+    ids = {d.producto_id for d in venta.detalles}
+    productos = bloquear_productos(db, ids)
+    if len(productos) != len(ids):
+        raise ValueError("Producto no encontrado")
+    registrar_movimientos_venta(
+        db, [(productos[d.producto_id], d.cantidad) for d in venta.detalles],
+        referencia=f"Cancelación venta {venta.folio}", usuario_id=usuario_id,
+        tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
+    )
 
     if venta.cliente_id:
         from app.models.lealtad import HistorialPuntos
