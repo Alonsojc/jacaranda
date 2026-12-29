@@ -6,6 +6,10 @@ var _conteoVigente = false;
 function elementoConteo(id) { return document.getElementById('conteo-' + id); }
 function editableConteo() { return (window._permisos || {}).inv === 'editar'; }
 
+function hayConteoAbierto() {
+  return _filasConteo.some(function(fila) { return !!fila.texto; });
+}
+
 function estadoConteo(texto, error) {
   var estado = elementoConteo('estado');
   estado.textContent = texto || '';

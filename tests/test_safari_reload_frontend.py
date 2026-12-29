@@ -551,3 +551,38 @@ async function run(){
   assert.deepEqual(reloads,['jacaranda-v138']);
 }
 """)
+
+
+def test_offline_notice_is_visible_before_selecting_a_product_and_preserves_pending_actions():
+    pos = section('<div class="page" id="pos">', '<!-- CAFETERIA -->')
+    assert pos.index('id="pos-offline-banner"') < pos.index('id="pos-products"') < pos.index('id="pos-ticket-panel"')
+    assert 'id="pos-ticket-aviso"' in pos
+    assert 'id="mc-conexion"' in HTML
+    node(r"""
+const assert=require('node:assert/strict'),fields={},navigator={onLine:false};
+const document={getElementById:id=>fields[id]||={style:{},textContent:'',disabled:false,hidden:true}};
+let _offline=true,_catalogoPOSLocal=true,_ventasPendientes=[],_ventasLegacyRevision=[],acciones=[];
+function revisarSiguienteVentaLegacy(){acciones.push('revisar');}
+function apiCacheInvalidate(path){acciones.push(path);}
+function cargarPOSProductos(){acciones.push('productos');}
+function sincronizarVentas(){acciones.push('sincronizar');}
+""" + section("function actualizarBannerOffline()", "function guardarVentasPendientesLocal()")
+         + section("function accionVentasPendientes()", "function claveVentaPendienteCompartida") + r"""
+async function run(){
+  actualizarBannerOffline();
+  assert.equal(fields['pos-offline-banner'].style.display,'block');
+  assert(fields['pos-pending-info'].hidden);assert(fields['pos-pending-action'].disabled);
+  assert(!fields['mc-conexion'].hidden && !fields['pos-ticket-aviso'].hidden);
+  navigator.onLine=true;_offline=false;actualizarBannerOffline();
+  assert.equal(fields['pos-pending-label'].textContent,'Catálogo guardado');
+  accionVentasPendientes();assert.deepEqual(acciones,['/punto-de-venta/catalogo','productos']);
+  _catalogoPOSLocal=false;actualizarBannerOffline();
+  assert.equal(fields['pos-offline-banner'].style.display,'none');
+  assert(fields['mc-conexion'].hidden && fields['pos-ticket-aviso'].hidden);
+  _ventasPendientes=[{}];actualizarBannerOffline();accionVentasPendientes();
+  assert.equal(acciones[2],'sincronizar');assert.equal(fields['pos-pending-noun'].textContent,'venta pendiente');
+  _ventasLegacyRevision=[{}];actualizarBannerOffline();accionVentasPendientes();
+  assert.equal(acciones[3],'revisar');assert.equal(fields['pos-pending-count'].textContent,2);
+  assert.equal(fields['pos-pending-action'].textContent,'Revisar');
+}
+""")

@@ -82,6 +82,7 @@ assert(elementoConteo('guardar').disabled);
 def test_conflict_reloads_and_requires_explicit_revision_without_losing_other_counts():
     node(r"""
 await iniciar();editar(0,'8');editar(1,'5');
+assert(hayConteoAbierto());
 elementoConteo('buscar').value='brioche';filtrarConteo();
 assert(elementoConteo('fila-0').hidden);
 const guarda=guardarConteo();await tick();
@@ -125,7 +126,7 @@ assert.equal(_filasConteo.length,0);assert.equal(elementoConteo('buscar').value,
 def test_logout_before_confirmation_or_after_sending_does_not_repaint_or_retry():
     node(r"""
 await iniciar();editar(0,'9');const canceled=guardarConteo();_versionSesion++;reiniciarConteo();
-await canceled;assert.equal(escrituras.length,0);
+await canceled;assert.equal(escrituras.length,0);assert(!hayConteoAbierto());
 const siguiente=cargarConteo();lecturas[1].resolve(catalogo());await siguiente;
 editar(0,'10');const enviado=guardarConteo();assert.equal(escrituras.length,1);
 _versionSesion++;reiniciarConteo();escrituras[0].resolve({mensaje:'Sesión previa'});await enviado;

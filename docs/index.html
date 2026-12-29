@@ -930,6 +930,19 @@ table.tbl th,table.tbl td{font-size:.8rem}
 #modal-desc .modal-buttons{padding:.85rem 0 0}
 #md-aplicar:disabled{opacity:.55;cursor:default}
 #modal-confirmacion #confirm-accept:not(.confirm-danger){background:#805348;color:#fff}
+.aviso-conexion{color:#704116;background:#fff6e1;border:1px solid #e7ba69;border-radius:10px;padding:.7rem .8rem;margin:0 0 .75rem;font-size:.88rem;line-height:1.38}
+.aviso-conexion[hidden],.estado-caja [hidden]{display:none}
+.estado-caja{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.estado-caja strong,#pos-catalogo-info{display:block}
+#pos-pending-action{min-height:44px;padding:.35rem .65rem;border:1px solid #ad7546;background:white;border-radius:8px;color:#704116;font:600 .84rem 'Inter',sans-serif;cursor:pointer}
+#pos-ticket-aviso{display:none}
+@media(max-width:900px){
+#pos .tkt.mobile-open #pos-ticket-aviso:not([hidden]){display:block}
+body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:5.4rem}
+}
+@media(max-width:768px){
+body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6rem + env(safe-area-inset-bottom,0px))}
+}
 #inv-conteo{max-width:760px;margin:0 auto}
 @media(max-width:540px){
 #inv>.section-tabs{display:grid;grid-template-columns:1.18fr .9fr 1fr}
@@ -1189,6 +1202,16 @@ table.tbl th,table.tbl td{font-size:.8rem}
 <button type="button" class="sales-mode-btn" data-sales-mode="cdmx" data-module="pos" onclick="cambiarModoVenta('cdmx')" role="tab" aria-label="Men&uacute; de CDMX" aria-selected="false">CDMX</button>
 </div>
 </div>
+<div id="pos-offline-banner" class="aviso-conexion" role="status" aria-live="polite" style="display:none">
+<div class="estado-caja">
+  <div>
+    <strong id="pos-pending-label"></strong>
+    <span id="pos-pending-info"><span id="pos-pending-count">0</span> <span id="pos-pending-noun">ventas pendientes</span></span>
+    <span id="pos-catalogo-info"></span>
+  </div>
+  <button type="button" id="pos-pending-action" onclick="accionVentasPendientes()">Sincronizar</button>
+</div>
+</div>
 <div class="pos-grid">
 <div class="pos-prods">
 <input type="text" id="pos-search" placeholder="Buscar producto..." oninput="filtrarPOS('pos')" style="width:100%;padding:.55rem .8rem;border:1px solid var(--brd);border-radius:10px;font-size:.85rem;margin-bottom:.7rem;font-family:inherit;transition:border-color .2s;outline:none" onfocus="this.style.borderColor='var(--v)'" onblur="this.style.borderColor=''">
@@ -1201,12 +1224,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
 <h3 id="pos-ticket-title">Ticket mostrador</h3>
 <button type="button" class="mobile-ticket-close" onclick="cerrarTicketMovil()" aria-label="Cerrar ticket" title="Cerrar ticket">&times;</button>
 </div>
-<div id="pos-offline-banner" role="status" aria-live="polite" style="display:none;background:#fef3c7;border:1px solid #fbbf24;border-radius:8px;padding:.45rem .6rem;margin-bottom:.5rem;font-size:.78rem;color:#92400e">
-<div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem">
-<span>&#9888; <span id="pos-pending-label">Modo offline</span> &mdash; <span id="pos-pending-count">0</span> <span id="pos-pending-noun">ventas pendientes</span></span>
-<button type="button" id="pos-pending-action" onclick="accionVentasPendientes()" style="min-height:38px;flex-shrink:0;padding:.35rem .65rem;border:1px solid #92400e;border-radius:5px;background:#fff;font-size:.75rem;cursor:pointer;font-weight:600;color:#92400e">Sincronizar</button>
-</div>
-</div>
+<p id="pos-ticket-aviso" class="aviso-conexion" hidden></p>
 <div id="titems"></div>
 	<div id="tsum" style="display:none">
 	<div class="ti"><span>Subtotal</span><span id="tsub"></span></div>
@@ -3434,6 +3452,7 @@ table.tbl th,table.tbl td{font-size:.8rem}
 <div class="modal">
 <div class="modal-fields" id="mc-body">
 <h3 id="mc-titulo">Cobrar</h3>
+<p id="mc-conexion" class="aviso-conexion" role="status" hidden></p>
 	<div style="text-align:center;margin-bottom:1rem">
 	<div style="font-size:2rem;font-weight:700;color:#805348" id="mc-total">$0.00</div>
 	<div style="font-size:.85rem" id="mc-metodo">Efectivo</div>
@@ -3709,7 +3728,7 @@ var _nuevoProductoBase = null, _codigoProductoTimer = null, _codigoProductoEdita
 var _pedidoEnProceso = false, _pedidoIdempotencyKey = null, _pedidoLocalRevision = null, _pedidoSyncPromise = null;
 var _clienteEditId = null;
 var _recepcionesCompraEnProceso = {};
-var _offline = false;
+var _offline = false, _catalogoPOSLocal = false;
 var VENTAS_QUEUE_OWNER_KEY = 'jacaranda_ventas_propietario';
 var VENTAS_QUEUE_ROW_VERSION = 1;
 
@@ -3845,6 +3864,7 @@ function invalidarTareasSesion() {
   _ultimoCorteRegistrado = null;
   _cortesCache = {};
   _posProductsData = null;
+  _catalogoPOSLocal = false;
   _posGroups = {};
   _cafGroups = {};
   _cafProductById = {};
@@ -6544,15 +6564,23 @@ function actualizarBannerOffline() {
   var action = document.getElementById('pos-pending-action');
   if (!banner || !count) return;
   var total = _ventasPendientes.length + _ventasLegacyRevision.length;
-  if (_offline || total > 0) {
-    banner.style.display = 'block';
-    count.textContent = total;
-    if (noun) noun.textContent = total === 1 ? 'venta pendiente' : 'ventas pendientes';
-    if (label) label.textContent = _ventasLegacyRevision.length ? 'Revisi\u00f3n necesaria' : (_offline ? 'Modo offline' : 'Sincronizaci\u00f3n pendiente');
-    if (action) action.textContent = _ventasLegacyRevision.length ? 'Revisar' : 'Sincronizar';
-  } else {
-    banner.style.display = 'none';
-  }
+  var aviso = navigator.onLine === false ? 'Sin conexión' : _catalogoPOSLocal ? 'Catálogo guardado' : _offline ? 'Conexión inestable' : '';
+  var pendiente = _ventasLegacyRevision.length ? 'Revisión necesaria' : 'Sincronización pendiente';
+  var info = document.getElementById('pos-pending-info');
+  var catalogo = document.getElementById('pos-catalogo-info');
+  banner.style.display = aviso || total ? 'block' : 'none';
+  count.textContent = total;
+  info.hidden = total === 0;
+  noun.textContent = total === 1 ? 'venta pendiente' : 'ventas pendientes';
+  label.textContent = _ventasLegacyRevision.length ? pendiente : aviso || pendiente;
+  catalogo.textContent = aviso ? 'Los precios y las existencias pueden haber cambiado.' : '';
+  action.textContent = _ventasLegacyRevision.length ? 'Revisar' : total ? 'Sincronizar' : 'Actualizar';
+  action.disabled = navigator.onLine === false && !_ventasLegacyRevision.length;
+  ['pos-ticket-aviso','mc-conexion'].forEach(function(id) {
+    var el = document.getElementById(id);
+    el.hidden = !aviso;
+    el.textContent = aviso ? aviso + '. Revisa el precio antes de cobrar.' : '';
+  });
 }
 
 function guardarVentasPendientesLocal() {
@@ -7233,6 +7261,10 @@ async function revisarSiguienteVentaLegacy() {
 
 function accionVentasPendientes() {
   if (_ventasLegacyRevision.length) return revisarSiguienteVentaLegacy();
+  if (!_ventasPendientes.length) {
+    apiCacheInvalidate('/punto-de-venta/catalogo');
+    return cargarPOSProductos();
+  }
   return sincronizarVentas();
 }
 
@@ -7592,6 +7624,9 @@ window.addEventListener('online', function() {
   if (_ventasPendientes.length > 0) {
     toast('Conexi\u00f3n restaurada. Sincronizando...');
     setTimeout(sincronizarVentas, 1000);
+  } else if (_catalogoPOSLocal && TOKEN && !_ventaEnProceso && !cart.length && document.getElementById('pos').classList.contains('on')) {
+    apiCacheInvalidate('/punto-de-venta/catalogo');
+    cargarPOSProductos();
   }
   if (_pedidosPendientes.length > 0) {
     setTimeout(function() { sincronizarPedidosPendientes(false); }, 1200);
@@ -8344,7 +8379,8 @@ async function cargarCatalogoVenta(destino) {
     return !datos.error;
   }
   if (destino === 'pos') {
-    _offline = !!datos.offline;
+    _catalogoPOSLocal = !!datos.offline;
+    _offline = _catalogoPOSLocal || navigator.onLine === false;
     actualizarBannerOffline();
     renderPOSFromData(prods);
     if (!datos.error) reconcilePosDraftWithProducts(prods);
@@ -12222,6 +12258,7 @@ function cargarRecetas() {
 }
 
 function cargarInventarioCompleto() {
+  if (document.getElementById('inv-conteo').style.display === 'block' && typeof cargarConteo === 'function') return cargarConteo();
   return cargarProductos();
 }
 
@@ -17688,6 +17725,7 @@ var _ultimaInteraccionApp = Date.now();
 var _edicionFueraCaja = false;
 
 function motivoParaPosponerApp() {
+  if (typeof hayConteoAbierto === 'function' && hayConteoAbierto()) return 'Guarda el conteo o borra las cantidades capturadas antes de actualizar.';
   if (navigator.onLine === false || _offline) return 'Se actualizará cuando vuelva la conexión.';
   if (_sincronizandoVentas || _pedidoSyncPromise || _ventasPendientes.length || _ventasLegacyRevision.length ||
       _pedidosPendientes.length || leerVentasPendientesLocal().length || leerPedidosPendientesLocal().length ||
@@ -17926,6 +17964,7 @@ function mostrarInicioGuardado(u) {
     var cached = catalogoGuardado();
     if (cached) {
       _offline = true;
+      _catalogoPOSLocal = true;
       actualizarBannerOffline();
       renderPOSFromData(cached);
     }
