@@ -209,6 +209,38 @@ function postLogin(){}
 """)
 
 
+def test_login_distinguishes_throttling_credentials_and_server_errors():
+    node(HARNESS + r"""
+let _loginEnCurso=false, API_URL='local-test', status, attempts=0;
+function esArchivoLocal(){return false;}
+function leerPropietarioColasVentas(){return true;}
+async function fetch(){
+  attempts++;
+  if (!status) throw new TypeError('Failed to fetch');
+  return {ok:false, status};
+}
+""" + section("function login(email, pass)", "function togglePassword(") +
+         section("function hacerLogin()", "function guardarUsuarioCache(") + r"""
+(async()=>{
+  document.getElementById('login-email').value='test@example.com';
+  document.getElementById('login-pass').value='login-test-only';
+  for (const [code,expected] of [
+    [429,/demasiados intentos.*un minuto/i],
+    [401,/email o contraseña incorrectos/i],
+    [503,/no se pudo iniciar sesión/i],
+    [0,/no se pudo conectar al servidor/i],
+  ]) {
+    status=code;
+    await hacerLogin();
+    assert.match(fields['login-error'].textContent,expected);
+    assert.equal(fields['login-error'].style.display,'block');
+    assert.equal(fields['login-submit'].disabled,false);
+  }
+  assert.equal(attempts,4);
+})();
+""")
+
+
 def test_ocultar_reemplaza_el_permiso_del_rol_sin_restablecer_otros_modulos():
     node(HARNESS + USERS + section("async function guardarPermisos(", "async function toggleUsuario") +
          section("function puedeVerModuloUsuario(", "function moduloInicioUsuario") + r"""

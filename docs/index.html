@@ -1018,7 +1018,7 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 <div class="fg"><label for="login-email">Email</label><input type="email" id="login-email" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="tu@email.com"></div>
 <div class="fg"><label for="login-pass">Contrase&ntilde;a</label><div class="password-wrap"><input type="password" id="login-pass" name="password" autocomplete="current-password" required placeholder="********"><button type="button" class="password-toggle" onclick="togglePassword('login-pass', this)" aria-label="Mostrar contrase&ntilde;a" title="Mostrar contrase&ntilde;a">&#128065;</button></div></div>
 <button type="submit" id="login-submit" class="cobrar" style="width:100%;margin-top:.5rem">Entrar</button>
-<p id="login-error" style="color:#b91c1c;font-size:.82rem;margin-top:.5rem;display:none"></p>
+<p id="login-error" role="alert" style="color:#b91c1c;font-size:.82rem;margin-top:.5rem;display:none"></p>
 </form>
 </div>
 </div>
@@ -5040,7 +5040,11 @@ function login(email, pass) {
     },
     body: JSON.stringify({email: email, password: pass})
   }).then(function(r) {
-    if (!r.ok) throw new Error('Login failed');
+    if (!r.ok) {
+      var error = new Error('Login failed');
+      error.status = r.status;
+      throw error;
+    }
     return leerRespuestaJson(r);
   }).then(function(d) {
     verificarPropietarioColasVentas(d.access_token);
@@ -18188,10 +18192,14 @@ function hacerLogin() {
   }).catch(function(e) {
     if (e && e.code === 'PENDING_SALES_OWNER_MISMATCH') {
       errEl.textContent = 'Entra con la cuenta anterior para recuperar sus ventas o pedidos pendientes.';
+    } else if (e && e.status === 429) {
+      errEl.textContent = 'Demasiados intentos. Espera un minuto antes de volver a entrar.';
+    } else if (e && e.status === 401) {
+      errEl.textContent = 'Email o contraseña incorrectos';
     } else {
       errEl.textContent = e && (e.name === 'TypeError' || /failed to fetch|network|servidor/i.test(e.message || ''))
         ? 'No se pudo conectar al servidor. Revisa internet o espera unos segundos.'
-        : 'Email o contraseña incorrectos';
+        : 'No se pudo iniciar sesión. Inténtalo de nuevo.';
     }
     errEl.style.display = 'block';
   }).finally(function() {
