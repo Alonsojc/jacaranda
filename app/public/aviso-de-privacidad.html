@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Conoce qué datos utiliza Jacaranda POS en su integración con Uber Eats y cómo ejercer tus derechos de privacidad ante Jacaranda Repostería Mexicana.">
+  <title>Aviso de privacidad de Jacaranda POS · Jacaranda Repostería Mexicana</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #372526;
+      --muted: #725753;
+      --accent: #863b44;
+      --rule: #e3d3c9;
+      --serif: Georgia, "Times New Roman", serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #fffaf6;
+      color: var(--ink);
+      font: 1.05rem/1.65 system-ui, sans-serif;
+      overflow-wrap: anywhere;
+    }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    a:hover { text-decoration-thickness: 2px; }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    header, main, footer { width: min(68rem, 90%); margin-inline: auto; }
+    header, footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    header { padding-block: 1.6rem; border-bottom: 1px solid var(--rule); }
+    .brand { display: flex; gap: .75rem; align-items: center; font: 1.7rem/1 var(--serif); }
+    .brand svg { width: 2.7rem; height: 2.7rem; flex: none; }
+    .brand small, .label {
+      display: block;
+      font: 650 .7rem/1.4 system-ui, sans-serif;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .brand small { margin-top: .3rem; font-size: .61rem; }
+    .date, footer { color: var(--muted); font-size: .9rem; }
+    main {
+      display: grid;
+      grid-template-columns: minmax(13rem, 1fr) minmax(0, 43rem);
+      gap: clamp(2rem, 6vw, 6.5rem);
+      align-items: start;
+      padding-block: clamp(2rem, 6vw, 4.5rem);
+    }
+    nav { position: sticky; top: 2rem; }
+    nav ol { margin: 1rem 0 0; padding: 0; list-style: none; }
+    nav li { border-bottom: 1px solid var(--rule); }
+    nav a {
+      display: block;
+      font-size: .95rem;
+      padding: .75rem 0;
+      text-decoration: none;
+      color: var(--ink);
+    }
+    nav a:hover, nav a:focus-visible { color: var(--accent); text-decoration: underline; }
+    nav span { color: var(--accent); font: italic 1rem var(--serif); margin-right: .65rem; }
+    h1, h2 { font-family: var(--serif); font-weight: 400; text-wrap: balance; margin: 0; }
+    h1 { margin-block: .7rem 1.15rem; font-size: clamp(2.5rem, 5vw, 4rem); letter-spacing: -.045em; line-height: 1.07; }
+    h2 { font-size: clamp(1.55rem, 3vw, 2rem); letter-spacing: -.025em; line-height: 1.23; }
+    p, ul, ol { margin: .9rem 0 0; }
+    ul, ol { padding-left: 1.4rem; }
+    li + li { margin-top: .55rem; }
+    nav li + li { margin: 0; }
+    li::marker { color: var(--accent); }
+    .intro { color: var(--muted); font-size: 1.13rem; }
+    section { margin-top: 2.3rem; padding-top: 2rem; border-top: 1px solid var(--rule); scroll-margin-top: 1rem; }
+    section:target h2 { color: var(--accent); }
+    address { font-style: normal; margin-top: .9rem; }
+    footer { padding-block: 1.8rem; border-top: 1px solid var(--rule); }
+    @media (max-width: 52rem) {
+      main { display: block; }
+      nav { position: static; margin-bottom: 2rem; }
+      nav ol { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .6rem; }
+      nav li { border: 0; }
+      nav a { padding: .35rem 0; text-decoration: underline; color: var(--accent); }
+      nav span { display: none; }
+    }
+    @media (max-width: 36rem) {
+      body { font-size: 1rem; }
+      header, footer { flex-direction: column; align-items: flex-start; gap: .65rem; }
+      header { padding-block: 1.15rem; }
+      .intro { font-size: 1.05rem; }
+      nav { margin-bottom: 1.75rem; }
+      section { margin-top: 1.7rem; padding-top: 1.6rem; }
+    }
+    @media print {
+      body { color: black; background: white; font-size: 10.5pt; line-height: 1.45; }
+      header, main, footer { width: 100%; padding-block: .8rem; }
+      main { display: block; }
+      nav, footer a { display: none; }
+      h1 { font-size: 26pt; }
+      h2 { font-size: 16pt; break-after: avoid; }
+      section { margin-top: 1rem; padding-top: 1rem; }
+      p, li, address { orphans: 3; widows: 3; }
+    }
+  </style>
+</head>
+<body>
+  <header id="inicio">
+    <div class="brand">
+      <svg aria-hidden="true" viewBox="0 0 64 64">
+        <rect x="2" y="2" width="60" height="60" rx="15" fill="#f7e6de" stroke="#e2cec8"/>
+        <path d="M45 13c-7 1-12 5-15 12-4-5-10-7-17-5 2 8 8 13 16 13-3 6-2 12 4 18 6-6 7-13 3-19 8-1 13-8 9-19z" fill="#ae695f"/>
+        <circle cx="31.5" cy="31" r="7" fill="#fffaf6"/>
+        <text x="32" y="37" text-anchor="middle" font-family="Georgia, serif" font-size="18" font-weight="700" fill="#863b44">J</text>
+      </svg>
+      <div>Jacaranda<small>Repostería Mexicana</small></div>
+    </div>
+    <div class="date">Última actualización · <time datetime="2027-01-02">2 de enero de 2027</time></div>
+  </header>
+  <main>
+    <nav aria-label="Secciones del aviso">
+      <div class="label">En esta página</div>
+      <ol>
+        <li><a href="#responsable"><span>01</span>Responsable</a></li>
+        <li><a href="#datos"><span>02</span>Datos y usos</a></li>
+        <li><a href="#proteccion"><span>03</span>Protección y conservación</a></li>
+        <li><a href="#derechos"><span>04</span>Derechos y solicitudes</a></li>
+        <li><a href="#cambios"><span>05</span>Cambios al aviso</a></li>
+      </ol>
+    </nav>
+    <article>
+      <div class="label">Jacaranda POS · Uber Eats</div>
+      <h1>Aviso de privacidad</h1>
+      <p class="intro">Este aviso integral explica qué datos usamos al conectar nuestro punto de venta, Jacaranda POS, con Uber Eats y cómo puedes ejercer tus derechos.</p>
+      <section id="responsable">
+        <h2>¿Quién es responsable?</h2>
+        <p><strong>Jacaranda Repostería Mexicana</strong> es responsable del tratamiento de los datos que se describen en este aviso. Puedes contactarnos por correo o en nuestro establecimiento.</p>
+        <address>
+          Plaza Distrito Marqués, avenida Paseo de la Reforma 231, local 109, Lomas del Marqués, C.&#160;P.&#160;76146, Santiago de Querétaro, Querétaro, México.<br>
+          <a href="mailto:jacaranda.flavors@gmail.com">jacaranda.flavors@gmail.com</a>
+        </address>
+      </section>
+      <section id="datos">
+        <h2>¿Qué datos usamos y para qué?</h2>
+        <ul>
+          <li><strong>Avisos de Uber Eats.</strong> Para verificar el origen de cada aviso, confirmar su recepción y evitar duplicados, conservamos los identificadores de la aplicación, la tienda, el evento y, cuando corresponda, el pedido u otro recurso. También registramos el tipo de aviso y las fechas y horas de envío y recepción. El acuse no guarda el mensaje completo ni datos de contacto del cliente.</li>
+          <li><strong>Pruebas de la integración.</strong> Usamos una tienda y pedidos de prueba para comprobar el menú, la disponibilidad, los importes y el estado de los pedidos. Las pruebas pueden incluir productos, instrucciones de preparación y ejemplos ficticios de alergias. No introduzcas información de salud real en las pruebas.</li>
+          <li><strong>Autorización del comercio.</strong> Si autorizas la conexión como representante de la tienda, usamos los identificadores y las credenciales de autorización que emite Uber para comprobar los permisos y atender las operaciones autorizadas.</li>
+          <li><strong>Visitas y soporte.</strong> Al abrir esta página, el servidor puede procesar tu dirección IP, la fecha y la hora de acceso y datos del navegador para servir la página y protegerla. Si nos escribes, usamos tu nombre, medio de contacto y la información necesaria para responder y comprobar tu identidad cuando corresponda.</li>
+        </ul>
+        <p>Estos usos son necesarios para prestar el servicio, protegerlo y atender tus solicitudes. No utilizamos los datos de esta integración para publicidad, elaboración de perfiles comerciales ni venta de información. Esta página no instala cookies ni utiliza herramientas de seguimiento.</p>
+        <p>No solicitamos datos personales sensibles para estos fines. Si en el futuro necesitamos tratar datos sensibles, como información de salud, solicitaremos antes tu consentimiento expreso y por escrito, salvo las excepciones previstas por la ley.</p>
+      </section>
+      <section id="proteccion">
+        <h2>¿Cómo protegemos y conservamos los datos?</h2>
+        <p>Usamos conexiones cifradas, verificamos la firma de los avisos y limitamos el acceso al personal autorizado. Nuestro proveedor de alojamiento, Railway, puede procesar datos por nuestra cuenta en servidores ubicados en Estados Unidos. Si nos escribes por correo, nuestro proveedor de correo electrónico procesa el mensaje para entregarlo y conservar la conversación.</p>
+        <p>Intercambiamos con Uber los datos necesarios para autorizar la conexión, confirmar avisos y atender las operaciones solicitadas. Uber gestiona los datos de su propia plataforma conforme a su aviso de privacidad. También podemos comunicar datos a autoridades cuando la ley lo exija.</p>
+        <p>Si una transferencia a otra persona u organización requiere tu consentimiento, te pediremos que la aceptes o rechaces antes de realizarla. Puedes comunicar tu negativa al correo de este aviso. Consultar la página no implica que aceptes una transferencia.</p>
+        <p>Conservamos los registros mientras se necesiten para esas finalidades y para atender obligaciones legales o posibles reclamaciones. Después, bloqueamos los datos durante los plazos de responsabilidad aplicables y los eliminamos cuando concluyen.</p>
+      </section>
+      <section id="derechos">
+        <h2>¿Cómo ejerces tus derechos?</h2>
+        <p>Puedes pedir <strong>acceso</strong> a tus datos, su <strong>rectificación</strong> si son incorrectos o su <strong>cancelación</strong> cuando proceda. También puedes manifestar tu <strong>oposición</strong> a un uso específico. Estos son tus derechos ARCO.</p>
+        <p>Para ejercerlos, limitar el uso o la divulgación de tus datos o revocar tu consentimiento, escribe a <a href="mailto:jacaranda.flavors@gmail.com">jacaranda.flavors@gmail.com</a> o presenta tu solicitud en nuestro establecimiento. La revocación surte efectos hacia el futuro y puede estar sujeta a obligaciones legales.</p>
+        <ol>
+          <li>Indica tu nombre, un medio para responderte, qué derecho deseas ejercer y a qué datos se refiere tu solicitud. Cuando sea posible, incluye la fecha o referencia que nos ayude a localizarlos.</li>
+          <li>Acredita tu identidad y, en su caso, la identidad y facultades de tu representante. Puedes presentar los documentos en el establecimiento o pedirnos por correo instrucciones para entregarlos de forma segura. No envíes contraseñas ni datos de tarjetas.</li>
+          <li>Si solicitas una rectificación, señala qué debe cambiar y aporta los documentos que respalden la corrección.</li>
+        </ol>
+        <p>Te comunicaremos la resolución de tu solicitud ARCO por el medio indicado en un máximo de 20 días hábiles desde que la recibamos. Si procede, la haremos efectiva dentro de los 15 días hábiles siguientes a la respuesta. Cada plazo puede ampliarse una sola vez por un periodo igual si existe una causa justificada que te comunicaremos.</p>
+        <p>El trámite es gratuito. Si solicitas acceso, podemos entregarte una copia electrónica una vez que acredites tu identidad. Las copias físicas y los envíos pueden generar costos de reproducción o entrega.</p>
+      </section>
+      <section id="cambios">
+        <h2>¿Cómo sabrás si cambia este aviso?</h2>
+        <p>Publicaremos la versión vigente en esta misma dirección y actualizaremos la fecha del encabezado. Si un cambio requiere tu consentimiento, lo solicitaremos antes de aplicar el nuevo uso de tus datos.</p>
+      </section>
+    </article>
+  </main>
+  <footer>Jacaranda Repostería Mexicana · Querétaro, México <a href="#inicio">Volver al inicio ↑</a></footer>
+</body>
+</html>

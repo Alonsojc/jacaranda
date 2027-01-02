@@ -10,12 +10,13 @@ import os
 import secrets
 import sys
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.core.config import settings
 from app.core.database import engine, Base, SessionLocal
@@ -273,6 +274,24 @@ def root():
             "cofepris", "nom-051", "reportes",
         ],
     }
+
+
+@app.api_route("/aviso-de-privacidad", methods=["GET", "HEAD"], include_in_schema=False)
+async def aviso_de_privacidad():
+    return FileResponse(
+        Path(__file__).resolve().parent / "app" / "public" / "aviso-de-privacidad.html",
+        media_type="text/html",
+        headers={
+            "Content-Language": "es-MX",
+            "Cache-Control": "no-cache",
+            "Content-Security-Policy": (
+                "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            ),
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @app.get("/health", tags=["Root"])
