@@ -12,14 +12,16 @@ import sys
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from app.core.config import settings
-from app.core.database import engine, Base, SessionLocal
+from app.core.database import engine, Base, SessionLocal, get_db
+from app.services.uber_pos import consent as uber_consent, gateway as uber_gateway
+from app.services.uber_pos.access import Blocked as UberBlocked
 from app.core.security import get_password_hash
 from app.api.routes import router as api_router
 
@@ -297,23 +299,43 @@ async def aviso_de_privacidad():
     )
 
 
-_UBER_CALLBACK = "/uber-eats/oauth/callback"
+_UBER_CALLBACK = uber_gateway.CALLBACK
+_UBER_HEADERS = {
+    **_PUBLIC_HTML_HEADERS, "Cache-Control": "no-store", "Pragma": "no-cache", "X-Robots-Tag": "noindex, nofollow",
+}
+
+
+@app.get(uber_consent.START, include_in_schema=False)
+@app.get(uber_consent.START + "/", include_in_schema=False)
+def uber_inicio(request: Request, db=Depends(get_db)):
+    if str(request.base_url).rstrip("/") == uber_gateway.SITE and request.url.path == uber_consent.START:
+        try:
+            url, browser = uber_consent.begin(db, request.query_params)
+            response = RedirectResponse(url, status_code=303, headers=_UBER_HEADERS)
+            response.set_cookie(uber_consent.COOKIE, browser, secure=True, httponly=True, samesite="lax", max_age=600)
+            return response
+        except UberBlocked:
+            pass
+    return RedirectResponse(_UBER_CALLBACK, status_code=303, headers=_UBER_HEADERS)
 
 
 @app.api_route(_UBER_CALLBACK, methods=["GET", "HEAD"], include_in_schema=False)
 @app.api_route(_UBER_CALLBACK + "/", methods=["GET", "HEAD"], include_in_schema=False)
-async def uber_regreso(request: Request):
-    """Sin vinculación habilitada, descartamos toda respuesta de autorización."""
-    headers = {
-        **_PUBLIC_HTML_HEADERS,
-        "Cache-Control": "no-store",
-        "Pragma": "no-cache",
-        "X-Robots-Tag": "noindex, nofollow",
-    }
+def uber_regreso(request: Request, db=Depends(get_db)):
+    """Sin un flujo solicitado por administración se descarta toda respuesta."""
     # También cubrimos la barra final para evitar que el 307 automático copie la consulta.
     if request.scope["query_string"] or request.url.path.endswith("/"):
-        return RedirectResponse(_UBER_CALLBACK, status_code=303, headers=headers)
-    return FileResponse(_PUBLIC_DIR / "uber-regreso.html", media_type="text/html", headers=headers)
+        response = RedirectResponse(_UBER_CALLBACK, status_code=303, headers=_UBER_HEADERS)
+        browser = request.cookies.get(uber_consent.COOKIE)
+        if (browser and request.method == "GET" and request.url.path == _UBER_CALLBACK
+                and str(request.base_url).rstrip("/") == uber_gateway.SITE):
+            try:
+                uber_consent.finish(db, request.query_params, browser)
+            except UberBlocked:
+                db.rollback()
+            response.delete_cookie(uber_consent.COOKIE, secure=True, httponly=True, samesite="lax")
+        return response
+    return FileResponse(_PUBLIC_DIR / "uber-regreso.html", media_type="text/html", headers=_UBER_HEADERS)
 
 
 @app.get("/health", tags=["Root"])

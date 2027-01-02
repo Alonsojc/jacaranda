@@ -135,9 +135,19 @@ class Settings(BaseSettings):
     UBER_EATS_SANDBOX_CLIENT_SECRET: SecretStr = SecretStr("")
     UBER_EATS_SANDBOX_STORE_ID: str = ""
 
-    # Recepción pasiva en producción. Sin credenciales para operar tiendas.
+    # La recepción de avisos funciona aun cuando la operación esté bloqueada.
     UBER_EATS_PRODUCTION_CLIENT_ID: str = ""
     UBER_EATS_PRODUCTION_WEBHOOK_SECRET: SecretStr = SecretStr("")
+
+    # Autorizaciones independientes, únicamente desde la configuración del servidor.
+    UBER_EATS_PRODUCTION_APPROVED: bool = False
+    UBER_EATS_PRODUCTION_MODE: str = "off"
+    UBER_EATS_PRODUCTION_STORE_ID: str = ""
+    UBER_EATS_PRODUCTION_CLIENT_SECRET: SecretStr = SecretStr("")
+    UBER_EATS_PRODUCTION_SINCE: int = 0
+    UBER_EATS_PRODUCTION_ORDERS: bool = False
+    UBER_EATS_PRODUCTION_MENU: bool = False
+    UBER_EATS_PRODUCTION_SALES: bool = False
 
     # CrossChex: disabled until the dedicated account and device are verified.
     CROSSCHEX_ENABLED: bool = False
