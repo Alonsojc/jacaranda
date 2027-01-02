@@ -6,7 +6,7 @@ from time import monotonic
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, defer, joinedload
 
 from app.core.config import settings
 from app.models.inventario import Producto
@@ -41,7 +41,7 @@ def configuracion() -> dict:
 def preparar_catalogo(db: Session) -> dict:
     productos = (
         db.query(Producto)
-        .options(joinedload(Producto.familia))
+        .options(joinedload(Producto.familia), defer(Producto.imagen))
         .filter(Producto.activo.is_(True))
         .order_by(Producto.nombre, Producto.id)
         .all()

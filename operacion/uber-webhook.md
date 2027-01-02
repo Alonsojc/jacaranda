@@ -32,15 +32,53 @@ con `/aviso-de-privacidad` en **Privacy Policy URL** y `/uber-eats/oauth/callbac
 en **Redirect URIs**, sin barra final. Después de guardar, recargar y cotejar
 ambas direcciones. Mantener el webhook en su campo independiente.
 
-La página de regreso informa que la vinculación está pendiente. Descarta los
-parámetros mediante un 303 a la misma ruta limpia. No inicia sesión, canjea
-códigos ni conecta tiendas. Probar con `?error=access_denied` debe terminar
-en la página sin parámetros. Nunca usar códigos reales para esta verificación.
+La página de regreso informa que la vinculación está pendiente. La configuración
+predeterminada descarta cualquier parámetro con un 303 a la misma ruta limpia.
+Para comprobarla usar únicamente `?error=access_denied`. El resultado esperado es
+una página sin parámetros, sin canje ni apertura de sesión.
 
-Antes de habilitar la vinculación se requiere autorización independiente,
-implementar y validar el estado de un solo uso ligado a la sesión, revisar los
-registros del servidor y del proxy, y probar el canje con credenciales OAuth
-propias. La clave de firma del webhook se reserva para validar los avisos.
+## Controles del servidor
+
+El prefijo de las siguientes opciones es `UBER_EATS_PRODUCTION_`. La cuenta
+administradora de caja puede consultar el estado en **Pedidos y menú → Conexión**.
+La interfaz carece de controles para cambiar estas opciones.
+
+| Opción | Valor inicial | Función |
+| --- | --- | --- |
+| `APPROVED` | `false` | Mantener así hasta verificar los permisos de producción de Uber y recibir la autorización correspondiente de Jacaranda. |
+| `MODE` | `off` | Solo diagnóstico local y ensayo en memoria. Se ignoran los demás permisos de operación. |
+| `STORE_ID` | Vacío | UUID de la única sucursal verificada con el comercio. Nunca usar una URL pública ni un ID de pruebas. |
+| `CLIENT_SECRET` | Vacío | Secreto OAuth de la aplicación de producción en el gestor del servidor, independiente de la clave HMAC. |
+| `SINCE` | `0` | Inicio autorizado en segundos Unix UTC. Cero o una fecha futura impiden atender pedidos y hacer cambios remotos. |
+| `ORDERS` | `false` | Permiso específico para atender pedidos. |
+| `MENU` | `false` | Permiso independiente para modificar una presentación, pausar temporalmente o terminar una pausa propia. |
+| `SALES` | `false` | Requiere también `ORDERS` y confirmación de administración por pedido. |
+
+### Etapas futuras sujetas a autorización
+
+1. Revisar los permisos concedidos por Uber y la identidad de la aplicación y sucursal. Validar primero que el proxy y los registros descarten los parámetros de autorización. Mantener la tienda sin vincular durante esa revisión.
+2. Con autorización del comercio, `authorize` permite verificar una sola cuenta. Desde caja, un administrador solicita un enlace de uso único válido por 90 segundos. La cookie segura del navegador y el estado duran diez minutos. Se consumen antes del canje. Solo se conserva el instante de verificación, sin token del comercio. Este proceso no provisiona una tienda.
+3. El alta de la sucursal y el cambio del responsable de pedidos son pasos externos a estas rutas y requieren una decisión independiente. Acordar con Uber el procedimiento de retorno a Orders. Si se necesita un canje para el alta, iniciar un consentimiento nuevo en el flujo aprobado para ese fin.
+4. En `review`, administración puede consultar y relacionar productos localmente cuando exista acceso. Verificar presentación, impuestos, precio, complementos, empaques, horarios y disponibilidad. Las relaciones empiezan vacías. No se sustituye el catálogo completo ni se publica por coincidencia de nombre.
+5. Reservar `operate` para un piloto autorizado. Antes de cada escritura remota, se comprueba que la sucursal reconoce a esta aplicación como responsable habilitada. Verificar la entrega de avisos de pedido y de tienda, las alertas, el iPad en primer plano, la impresora, la respuesta ante fallas y la conciliación del primer pedido con el comercio. Si se pierde la conexión, atender en Orders y validar el último estado antes de continuar.
+
+La tabla `uber_pos_consent` conserva controles de un solo uso en forma de huellas.
+`uber_pos_mapping` relaciona presentaciones. `uber_pos_commands` registra intentos
+antes de cruzar la red. Una respuesta incierta bloquea nuevos envíos hasta
+tener confirmación. Revisar en Orders cualquier caso sin confirmación verificable.
+Un pedido concluido se puede registrar una sola vez como pendiente de conciliación.
+No se importa un cobro en efectivo, un desglose incompleto o una discrepancia de impuestos.
+
+Para detener la operación, coordinar la atención de pedidos en Orders, cerrar los
+permisos de escritura y volver a `off` en el mismo servicio. Comprobar en caja
+que las tres operaciones aparecen deshabilitadas. Se conserva el receptor de
+avisos. El modo local no cambia por sí solo el responsable de pedidos en Uber.
+No borrar claves de idempotencia ni repetir una acción de resultado incierto.
+La migración `ac51de34971b` añade tres tablas y las conserva al retroceder.
+
+Las pruebas de `tests/test_uber_operacion.py` y `tests/test_uber_caja_frontend.py`
+usan datos ficticios. La validación de concurrencia en PostgreSQL exige una base
+desechable local vacía. No dirigir estas pruebas a la tienda ni a las bases reales.
 
 ## Verificar y diagnosticar
 

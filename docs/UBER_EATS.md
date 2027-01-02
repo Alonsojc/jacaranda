@@ -2,11 +2,25 @@
 
 En **Venta → Uber Eats**, la persona en caja registra una venta con los precios de ese canal. Abrir esta pantalla no mantiene la tienda conectada ni acepta pedidos.
 
-La aplicación de caja permite revisar el catálogo y consultar una tienda de prueba. La recepción de pedidos se ensaya en un servicio independiente. Conserva Uber Eats Orders como respaldo hasta validar la operación de la tienda con Uber y en el iPad.
+## Practicar sin tocar la tienda
+
+1. Con una cuenta administradora con permiso de edición en caja, abre **Venta → Uber Eats → Pedidos y menú**. También puedes entrar desde **Listas → Productos → Conexión Uber Eats → Ver pedidos y menú**.
+2. En **Pedidos**, elige **Ensayar un pedido**. Revisa artículos, cantidades, alergias y notas. Practica aceptar y marcar listo. Vuelve a empezar y prueba el rechazo o la cancelación con un motivo específico.
+3. Sal del ensayo. El ejemplo se borra al salir y nunca genera una venta, un envío a Uber ni una salida de inventario.
+4. En **Menú**, filtra las presentaciones con precio, agotadas o sin precio. Con la operación deshabilitada se muestran los datos de caja. Falta compararlos con el menú real cuando se autorice el acceso.
+5. En **Conexión**, comprueba por separado los permisos de pedidos, menú y registro de ventas. La aprobación de la aplicación no enciende estos controles.
+
+## Cuando se autorice la operación
+
+Mantén **Uber Eats Orders** disponible. La bandeja se actualiza con la aplicación abierta, visible y en línea. Con la pantalla bloqueada, interrupciones de red o avisos de cambio, revisa el pedido en Orders antes de entregarlo. Nunca repitas una acción cuyo resultado esté pendiente.
+
+- **Pedidos.** Abre el pedido, verifica la hora y confirma con cocina. Ante una alerta de alergia, asegúrate de que se pueda cumplir la instrucción antes de aceptar. Si la tienda no puede hacerlo, indica el motivo. Tras solicitar una cancelación, espera la confirmación de Uber.
+- **Caja.** No captures un pedido dos veces. Solo administración puede registrar un pedido concluido que se aceptó desde aquí. Comprueba primero que nadie lo haya registrado a mano. El folio queda pendiente de conciliación con la plataforma, sin efectivo ni cobro con terminal. Los pagos, comisiones, diferencias e incidencias se revisan por separado.
+- **Menú.** Compara nombre, tamaño y precio antes de relacionar cada presentación. Los cambios de precio, disponibilidad y pausa requieren una confirmación adicional. Antes de que termine una suspensión temporal, verifica que se pueda volver a ofrecer el producto.
 
 ## Comprobar el acceso de prueba
 
-En **Conexión Uber Eats**, el administrador puede revisar precios, existencias y presentaciones. El identificador local propuesto permanece estable aunque cambie el nombre del producto. Hay que vincularlo con el artículo y la presentación correctos del menú de Uber.
+En **Conexión Uber Eats**, el diagnóstico de la tienda de pruebas es independiente de producción. El identificador local propuesto permanece estable aunque cambie el nombre del producto. Hay que cotejar el artículo y la presentación del menú de Uber.
 
 Configura las variables privadas del servidor solo con datos de [Testing](https://developer.uber.com/docs/eats/guides/sandbox).
 

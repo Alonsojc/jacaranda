@@ -1002,11 +1002,13 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 #conteo-guardar:disabled{opacity:.58;cursor:default}
 #confirm-detail{white-space:pre-line;max-height:34vh;overflow-y:auto;overflow-wrap:anywhere}
 </style>
-<script defer src="js/jacaranda-core.js?v=jacaranda-v143"></script>
-<script defer src="js/egresos-import.js?v=jacaranda-v143"></script>
-<script defer src="js/conteo.js?v=jacaranda-v143"></script>
-<link rel="stylesheet" href="css/asistencia.css?v=jacaranda-v143">
-<script defer src="js/asistencia.js?v=jacaranda-v143"></script>
+<script defer src="js/jacaranda-core.js?v=jacaranda-v144"></script>
+<script defer src="js/egresos-import.js?v=jacaranda-v144"></script>
+<script defer src="js/conteo.js?v=jacaranda-v144"></script>
+<link rel="stylesheet" href="css/asistencia.css?v=jacaranda-v144">
+<script defer src="js/asistencia.js?v=jacaranda-v144"></script>
+<link rel="stylesheet" href="css/uber-caja.css?v=jacaranda-v144">
+<script defer src="js/uber-caja.js?v=jacaranda-v144"></script>
 </head>
 <body>
 <!-- LOGIN SCREEN -->
@@ -1078,6 +1080,10 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 <button type="button" onclick="confirmarCerrarSesion()" id="btn-logout" style="display:none" title="Cerrar sesión" aria-label="Cerrar sesión">&#9211;</button>
 </div>
 </nav>
+<div id="ue-alerta" class="ue-bar" hidden role="status" aria-live="polite">
+  <strong id="ue-aviso"></strong>
+  <button type="button" class="ue-btn ue-solid" data-ue-open>Abrir pedidos</button>
+</div>
 <div class="notif-panel" id="notif-panel" role="region" aria-label="Notificaciones">
 <div style="padding:.7rem .8rem;border-bottom:1px solid var(--brd);display:flex;justify-content:space-between;align-items:center">
 <strong style="font-size:.85rem">Notificaciones</strong>
@@ -1243,6 +1249,10 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
   </div>
   <button type="button" id="pos-pending-action" onclick="accionVentasPendientes()">Sincronizar</button>
 </div>
+</div>
+<div id="ue-entrada" class="ue-bar" hidden>
+  <span><strong>Uber Eats</strong> <span id="ue-resumen">Preparación</span></span>
+  <button type="button" class="ue-btn" id="ue-abrir" data-ue-open>Preparar pedidos</button>
 </div>
 <div class="pos-grid">
 <div class="pos-prods">
@@ -3618,14 +3628,24 @@ body:has(#pos.on.has-mobile-cart):not(.pos-ticket-open) .toast{bottom:calc(9.6re
 </div>
 </div>
 
+<dialog id="ue-panel" aria-labelledby="ue-titulo">
+  <div class="ue-head">
+    <div><small>Jacaranda · Caja</small><h2 id="ue-titulo">Uber Eats</h2></div>
+    <button type="button" class="ue-btn" id="ue-cerrar">Cerrar</button>
+  </div>
+  <div id="ue-tabs" class="ue-tabs" role="group" aria-label="Secciones de Uber Eats"></div>
+  <div id="ue-noticia" role="status" aria-live="polite"></div>
+  <div id="ue-body" tabindex="-1"></div>
+</dialog>
 <!-- MODAL: Preparacion Uber Eats -->
 <div class="modal-bg" id="modal-uber-preparacion">
 <div class="modal" role="dialog" aria-modal="true" aria-labelledby="uber-preparacion-title" style="max-width:680px">
 <h3 id="uber-preparacion-title">Conexi&oacute;n Uber Eats</h3>
-<p>Pedidos autom&aacute;ticos: pendientes de activaci&oacute;n</p>
+<p>Diagn&oacute;stico del entorno de pruebas</p>
 <div id="uber-preparacion-content" aria-live="polite"></div>
 <p id="uber-prueba-resultado" role="status"></p>
 <div style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem">
+<button type="button" class="ue-btn ue-solid" id="ue-desde-listas" hidden data-ue-open>Ver pedidos y menú</button>
 <button type="button" class="cobrar" id="uber-probar-btn" style="min-height:44px" disabled onclick="probarConexionUber()">Probar conexi&oacute;n de pruebas</button>
 <button type="button" class="limpiar" style="min-height:44px" onclick="cerrarModal('modal-uber-preparacion')">Cerrar</button>
 </div>
@@ -3747,7 +3767,7 @@ function actionBtn(label, icon, onclick, tone) {
 }
 var API_URL = 'https://web-production-b51486.up.railway.app';
 var APP_URL = 'https://alonsojc.github.io/jacaranda/';
-var APP_BUILD = 'jacaranda-v143';
+var APP_BUILD = 'jacaranda-v144';
 var APP_TIMEZONE = 'America/Mexico_City';
 var APP_DEFAULT_PAGE = 'pos';
 var MODULOS_DESACTIVADOS = {
@@ -3900,6 +3920,7 @@ var _pedidoDatosCargados = false;
 
 function invalidarTareasSesion() {
   _versionSesion++;
+  if (typeof UberCaja !== 'undefined') UberCaja.reset();
   _editPermsUserId = null;
   document.getElementById('up-guardar').disabled = false;
   _usuariosActuales = [];
@@ -5367,6 +5388,7 @@ function actualizarModoVentaUI(modo) {
   if (title) title.textContent = modo === 'uber_eats' ? 'Ticket Uber Eats' : (modo === 'cdmx' ? 'Ticket CDMX' : 'Ticket mostrador');
   var uberPreparacion = document.getElementById('uber-preparacion-btn');
   if (uberPreparacion) uberPreparacion.style.display = esAdminActual() ? 'inline-flex' : 'none';
+  if (typeof UberCaja !== 'undefined') UberCaja.mode(modo);
   if (search) search.placeholder = 'Buscar producto...';
 }
 
@@ -18268,6 +18290,7 @@ function aplicarPostLogin(u, opciones) {
     guardarUsuarioCache(u);
     aplicarPermisosModulos(u.permisos_modulos || {});
     if (!opciones || !opciones.conservarVista || !anterior || String(anterior.id) !== String(u.id)) restorePosDraft(u);
+    if (typeof UberCaja !== 'undefined') UberCaja.start();
     var tab = activa && puedeVerModuloUsuario(u, activa.id) ? activa.id : pantallaInicialUsuario(u);
     go(tab);
     if (puedeVerModuloUsuario(u, 'ped')) {

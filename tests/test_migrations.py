@@ -10,7 +10,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ALEMBIC_HEAD = "468ce4bf713a (head)"
+ALEMBIC_HEAD = "ac51de34971b (head)"
 
 
 def _run(command: list[str], database_url: str) -> subprocess.CompletedProcess[str]:

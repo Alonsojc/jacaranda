@@ -825,6 +825,8 @@ def cancelar_venta(
     venta = bloquear_venta_y_caja(db, venta_id)
     if not venta:
         raise ValueError("Venta no encontrada")
+    if venta.pago_proveedor == "uber_eats":
+        raise ValueError("Revisa la cancelación en Uber y concilia el pedido antes de ajustar el inventario.")
     if venta.estado == EstadoVenta.CANCELADA:
         raise ValueError("La venta ya está cancelada")
     if (
