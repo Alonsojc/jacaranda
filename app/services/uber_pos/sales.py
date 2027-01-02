@@ -50,6 +50,18 @@ def products_for(db, account, items, *, locked=False, stock=True):
     return lookup
 
 
+def inventory_version(items, products):
+    """Vincular el surtido aceptado a sus piezas y empaques, sin guardar la comanda."""
+    quantities = Counter()
+    for item in items:
+        quantities[item["id"]] += item["cantidad"]
+    return digest([
+        (code, quantities[code], p.id, p.codigo, p.nombre, p.presentacion, p.caja_ingrediente_id,
+         str(p.caja_cantidad) if p.caja_ingrediente_id else None, p.tasa_iva.value, p.objeto_impuesto)
+        for code, p in sorted(products.items())
+    ])
+
+
 def sale_key(account, order_id):
     return "uber:" + digest([account.key, order_id])
 

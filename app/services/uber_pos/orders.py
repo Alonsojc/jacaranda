@@ -192,6 +192,14 @@ def _review(db, account, operator, oid, order, version, *, locked=False):
         prepared = True
     except (Blocked, charges.ChargeError, kitchen.UnsupportedInstructions) as exc:
         info["alertas"].append(exc.detail if isinstance(exc, Blocked) else str(exc))
+    inventory = sales.inventory_version(info["articulos"], products) if prepared else None
+    accepted = next((r for r in history if r.action == "aceptar" and r.estado == "confirmada"), None)
+    if prepared and accepted and not sale and accepted.desired != inventory:
+        prepared = False
+        info["alertas"].append(
+            "Cambió la presentación, cantidad, empaque o dato fiscal desde la aceptación. "
+            "Revisa el pedido con cocina y concilia el inventario antes de continuar."
+        )
     try:
         plan = charges.plan_order(order)
         info["total"] = str(plan.total.gross)
@@ -238,7 +246,7 @@ def _review(db, account, operator, oid, order, version, *, locked=False):
     payment = order.get("payment")
     if isinstance(payment, dict):
         reviewed_order["desglose"] = payment.get("payment_detail")
-    data = [current, digest(reviewed_order), {k: v.id for k, v in products.items()}, info["acciones"]]
+    data = {"version": current, "pedido": digest(reviewed_order), "inventario": inventory, "acciones": info["acciones"]}
     if not locked:
         info["revision"] = preview(account, operator.id, oid, data)
     return info, (data, plan), products
@@ -288,7 +296,8 @@ def act(db, account, operator, oid, form):
     known = {e.event_id for e in _events(db, account, oid)}
     if _local(db, account, oid)[2] != version:
         raise Blocked("El pedido cambió antes de confirmar.")
-    request_id = commands.claim(db, account, actor.id, oid, form, form.motivo)
+    desired = data["inventario"] if form.accion == "aceptar" else form.motivo
+    request_id = commands.claim(db, account, actor.id, oid, form, desired)
 
     def send():
         # Un aviso firmado de cancelación recibido durante la validación siempre prevalece.

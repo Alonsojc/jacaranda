@@ -16,6 +16,7 @@ Mantén **Uber Eats Orders** disponible. La bandeja se actualiza con la aplicaci
 
 - **Pedidos.** Abre el pedido, verifica la hora y confirma con cocina. Ante una alerta de alergia, asegúrate de que se pueda cumplir la instrucción antes de aceptar. Si la tienda no puede hacerlo, indica el motivo. Tras solicitar una cancelación, espera la confirmación de Uber.
 - **Caja.** No captures un pedido dos veces. Solo administración puede registrar un pedido concluido que se aceptó desde aquí. Comprueba primero que nadie lo haya registrado a mano. El folio queda pendiente de conciliación con la plataforma, sin efectivo ni cobro con terminal. Los pagos, comisiones, diferencias e incidencias se revisan por separado.
+- **Cambios después de aceptar.** Si cambian las cantidades, la presentación asociada, el empaque o los datos fiscales, caja bloquea el registro. Revisa lo preparado con cocina y la entrega en Orders antes de conciliar el inventario.
 - **Menú.** Compara nombre, tamaño y precio antes de relacionar cada presentación. Los cambios de precio, disponibilidad y pausa requieren una confirmación adicional. Antes de que termine una suspensión temporal, verifica que se pueda volver a ofrecer el producto.
 
 ## Comprobar el acceso de prueba

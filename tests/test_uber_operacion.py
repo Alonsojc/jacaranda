@@ -283,6 +283,59 @@ def test_cambios_despues_de_la_lectura_bloquean_el_envio(pos):
     assert not pos.provider.writes
 
 
+@pytest.mark.parametrize("change", ["producto", "empaque", "cantidad", "impuesto"])
+def test_no_descontar_otra_presentacion_despues_de_aceptar(pos, change):
+    c, db = pos.client, pos.db
+    assert c.post(PATH, json=form("aceptar", c.get(PATH).json())).json()["estado"] == "confirmada"
+    if change == "producto":
+        other = Producto(codigo="CJ-2", nombre="Brownie grande", presentacion="Grande", precio_unitario=70,
+                         precio_uber_eats=90, stock_actual=8)
+        db.add(other)
+        db.flush()
+        pos.link.producto_id = other.id
+        pos.link.signature = catalog.signature(other, ITEM, "Brownie")
+    elif change == "empaque":
+        pos.product.caja_cantidad = 2
+    elif change == "impuesto":
+        pos.product.objeto_impuesto = "01"
+    else:
+        item = pos.provider.order["carts"][0]["items"][0]
+        item["quantity"]["amount"] = 1
+        pos.provider.order["payment"]["payment_detail"]["item_charges"]["price_breakdown"][0]["unit"] = money(9000)
+    db.commit()
+    assert c.get(PATH).json()["acciones"] == ["cancelar"]
+    pos.provider.order["state"] = "SUCCEEDED"
+    result = c.get(PATH).json()
+    assert result["acciones"] == [] and any("inventario" in a for a in result["alertas"])
+    assert c.post(PATH, json=form("registrar", result)).status_code == 409
+    assert len(pos.provider.writes) == 1 and db.query(Venta).count() == db.query(MovimientoInventario).count() == 0
+    assert pos.product.stock_actual == pos.box.stock_actual == 8
+
+
+def test_otras_ventas_no_invalidan_el_surtido_y_se_conserva_el_importe_de_uber(pos):
+    c = pos.client
+    assert c.post(PATH, json=form("aceptar", c.get(PATH).json())).json()["estado"] == "confirmada"
+    pos.product.stock_actual = 7
+    pos.box.stock_actual = 7
+    pos.product.precio_uber_eats = 55
+    pos.db.commit()
+    pos.provider.order["state"] = "SUCCEEDED"
+    preview = c.get(PATH).json()
+    assert preview["acciones"] == ["registrar"]
+    assert c.post(PATH, json=form("registrar", preview)).json()["estado"] == "por_conciliar"
+    assert pos.db.query(Venta).one().total == 90
+    assert pos.product.stock_actual == pos.box.stock_actual == 5
+
+
+def test_cambio_de_empaque_invalida_la_confirmacion_del_pedido(pos):
+    req = form("aceptar", pos.client.get(PATH).json())
+    pos.product.caja_cantidad = 2
+    pos.db.commit()
+    assert pos.client.post(PATH, json=req).status_code == 409
+    assert not pos.provider.writes
+    assert not pos.db.query(UberCommand).count()
+
+
 def test_cancelacion_con_acuse_no_equivale_a_confirmacion(pos):
     c = pos.client
     pos.provider.order["state"] = "ACCEPTED"

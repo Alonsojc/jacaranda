@@ -67,6 +67,8 @@ La tabla `uber_pos_consent` conserva controles de un solo uso en forma de huella
 antes de cruzar la red. Una respuesta incierta bloquea nuevos envíos hasta
 tener confirmación. Revisar en Orders cualquier caso sin confirmación verificable.
 Un pedido concluido se puede registrar una sola vez como pendiente de conciliación.
+Al aceptar se conserva una huella del surtido. Al marcar listo y al registrar,
+las cantidades, los productos, los empaques y los datos de impuestos deben coincidir.
 No se importa un cobro en efectivo, un desglose incompleto o una discrepancia de impuestos.
 
 Para detener la operación, coordinar la atención de pedidos en Orders, cerrar los
