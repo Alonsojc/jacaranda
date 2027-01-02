@@ -1,6 +1,7 @@
 """Rutas de gestión de clientes."""
 
 from decimal import Decimal
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -8,7 +9,7 @@ from app.core.database import get_db
 from app.core.dependencies import require_permission
 from app.models.cliente import Cliente
 from app.models.usuario import Usuario
-from app.schemas.cliente import ClienteCreate, ClienteUpdate, ClienteResponse
+from app.schemas.cliente import ClienteCreate, ClienteUpdate, ClienteResponse, ClienteSelector
 from app.services import lealtad_service
 
 router = APIRouter()
@@ -34,7 +35,7 @@ def crear_cliente(
 def listar_clientes(
     q: str | None = Query(None, description="Buscar por nombre o teléfono"),
     skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=100, le=500),
+    limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("listas", "ver")),
 ):
@@ -43,7 +44,22 @@ def listar_clientes(
         query = query.filter(
             Cliente.nombre.ilike(f"%{q}%") | Cliente.telefono.ilike(f"%{q}%")
         )
-    return query.order_by(Cliente.nombre).offset(skip).limit(limit).all()
+    return query.order_by(Cliente.nombre, Cliente.id).offset(skip).limit(limit).all()
+
+
+@router.get("/selector", response_model=list[ClienteSelector], response_model_exclude_none=True)
+def selector_clientes(
+    uso: Literal["pos", "ped"],
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _user: Usuario = Depends(require_permission("listas", "ver")),
+):
+    """La caja necesita los puntos y los pedidos necesitan el teléfono."""
+    campo = Cliente.puntos_acumulados if uso == "pos" else Cliente.telefono
+    return db.query(Cliente.id, Cliente.nombre, campo).filter(
+        Cliente.activo.is_(True),
+    ).order_by(Cliente.nombre, Cliente.id).offset(skip).limit(limit).all()
 
 
 @router.get("/{id}", response_model=ClienteResponse)

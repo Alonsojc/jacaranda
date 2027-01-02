@@ -195,7 +195,9 @@ def crear_orden_produccion(db: Session, data: OrdenProduccionCreate) -> OrdenPro
 
 
 def iniciar_produccion(db: Session, orden_id: int) -> OrdenProduccion:
-    orden = db.query(OrdenProduccion).filter(OrdenProduccion.id == orden_id).first()
+    orden = db.query(OrdenProduccion).filter(
+        OrdenProduccion.id == orden_id,
+    ).populate_existing().with_for_update().first()
     if not orden:
         raise ValueError("Orden de producción no encontrada")
     if orden.estado != EstadoProduccion.PLANIFICADA:
@@ -206,7 +208,7 @@ def iniciar_produccion(db: Session, orden_id: int) -> OrdenProduccion:
 
     # Descontar ingredientes del inventario
     receta = obtener_receta(db, orden.receta_id)
-    for ri in receta.ingredientes:
+    for ri in sorted(receta.ingredientes, key=lambda item: item.ingrediente_id):
         cantidad_total = ri.cantidad * orden.cantidad_lotes
         mov = MovimientoCreate(
             tipo=TipoMovimiento.SALIDA_PRODUCCION,
@@ -224,12 +226,16 @@ def iniciar_produccion(db: Session, orden_id: int) -> OrdenProduccion:
 def completar_produccion(
     db: Session, orden_id: int, cantidad_producida: Decimal, cantidad_merma: Decimal = Decimal("0"),
 ) -> OrdenProduccion:
-    orden = db.query(OrdenProduccion).filter(OrdenProduccion.id == orden_id).first()
+    orden = db.query(OrdenProduccion).filter(
+        OrdenProduccion.id == orden_id,
+    ).populate_existing().with_for_update().first()
     if not orden:
         raise ValueError("Orden de producción no encontrada")
     if orden.estado != EstadoProduccion.EN_PROCESO:
         raise ValueError("Solo se pueden completar órdenes en proceso")
 
+    if cantidad_producida <= 0 or not 0 <= cantidad_merma <= cantidad_producida:
+        raise ValueError("La merma debe estar entre cero y la cantidad producida")
     orden.estado = EstadoProduccion.COMPLETADA
     orden.cantidad_producida = cantidad_producida
     orden.cantidad_merma = cantidad_merma

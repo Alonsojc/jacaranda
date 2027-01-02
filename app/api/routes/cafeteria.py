@@ -23,6 +23,7 @@ from app.schemas.cafeteria import (
 )
 from app.services import cafeteria_service as svc
 from app.services import cafeteria_export_service as exports
+from app.services.reintentos_service import ReintentoDistinto
 
 router = APIRouter()
 
@@ -41,10 +42,11 @@ def _http_error(exc: ValueError) -> HTTPException:
 def listar_clientes_cafeteria(
     q: str | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=500),
+    skip: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("cafeteria", "ver")),
 ):
-    return svc.listar_cafeterias(db, q=q, limit=limit)
+    return svc.listar_cafeterias(db, q=q, limit=limit, skip=skip)
 
 
 @router.post("/clientes", response_model=CafeteriaClienteResponse, status_code=201)
@@ -80,6 +82,12 @@ def crear_venta_cafeteria(
 ):
     try:
         return svc.crear_venta(db, data, user.id)
+    except ReintentoDistinto as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=exc.detalle()) from exc
+    except svc.PrecioCafeteriaModificado as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as exc:
         raise _http_error(exc)
 

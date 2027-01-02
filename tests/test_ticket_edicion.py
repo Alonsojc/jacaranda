@@ -422,3 +422,38 @@ def test_revision_and_cut_snapshot_are_serialized_on_sqlite_file(tmp_path, admin
         with pytest.raises(ValueError, match="Reabre primero"):
             svc.editar_ticket(first, venta.id, VentaEdicion(**payload(venta, "precios", precio_unitario="160")), user_id)
     engine.dispose()
+
+
+@pytest.mark.parametrize("desactivar", [False, True])
+def test_cambiar_producto_y_luego_cancelar_revierte_los_empaques_realmente_usados(db, admin_user, ticket, desactivar):
+    from app.api.routes.inventario import desactivar_ingrediente
+    from app.services.venta_service import cancelar_venta
+
+    venta, productos, cajas = ticket
+    productos[0].caja_ingrediente_id = cajas[1].id
+    if desactivar:
+        cajas[0].stock_actual = 0
+    db.commit()
+    if desactivar:
+        desactivar_ingrediente(cajas[0].id, db, admin_user)
+    corregida = corregir(db, admin_user, venta, producto_id=productos[1].id)
+    assert [c.stock_actual for c in cajas] == [2 if desactivar else 20, 18]
+    assert cajas[0].activo == (not desactivar)
+    productos[1].caja_cantidad = 3
+    db.commit()
+    cancelar_venta(db, corregida.id, admin_user.id, "Cambio de pedido")
+    assert [c.stock_actual for c in cajas] == [2 if desactivar else 20, 20]
+    assert [p.stock_actual for p in productos] == [10, 10]
+
+
+def test_devolver_un_empaque_inactivo_no_permite_usarlo_en_la_misma_correccion(db, admin_user, ticket):
+    venta, productos, cajas = ticket
+    cajas[0].activo = False
+    productos[1].caja_ingrediente_id = cajas[0].id
+    db.commit()
+    with pytest.raises(ValueError, match="inactivo"):
+        corregir(db, admin_user, venta, producto_id=productos[1].id)
+    db.rollback()
+    assert [c.stock_actual for c in cajas] == [18, 20]
+    assert [p.stock_actual for p in productos] == [8, 10]
+    assert venta.detalles[0].producto_id == productos[0].id

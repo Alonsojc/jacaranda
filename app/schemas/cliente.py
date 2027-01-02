@@ -6,6 +6,15 @@ from decimal import Decimal
 import re
 
 
+class ClienteSelector(BaseModel):
+    id: int
+    nombre: str
+    puntos_acumulados: int | None = None
+    telefono: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
 class ClienteCreate(BaseModel):
     nombre: str = Field(..., min_length=2, max_length=200)
     telefono: str | None = None

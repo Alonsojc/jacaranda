@@ -59,6 +59,7 @@ class CafeteriaVenta(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     folio: Mapped[str] = mapped_column(String(30), unique=True, index=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(80), unique=True, index=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
 
     cafeteria_nombre: Mapped[str] = mapped_column(String(200), index=True)
     cafeteria_id: Mapped[int | None] = mapped_column(ForeignKey("cafeteria_clientes.id"), index=True)
@@ -117,6 +118,9 @@ class DetalleCafeteriaVenta(Base):
     producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"), index=True)
 
     cantidad: Mapped[Decimal] = mapped_column(Numeric(10, 4))
+    # Cantidad total de la partida. Cero indica sin empaque, NULL es una venta anterior.
+    empaque_ingrediente_id: Mapped[int | None] = mapped_column(Integer)
+    empaque_consumido: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
     precio_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     tasa_iva: Mapped[Decimal] = mapped_column(Numeric(6, 4), default=Decimal("0"))

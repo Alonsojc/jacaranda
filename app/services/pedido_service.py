@@ -1,5 +1,6 @@
 """Servicio de gestión de pedidos."""
 
+from collections import Counter
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from sqlalchemy.orm import Session, selectinload
@@ -7,13 +8,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, or_
 
 from app.core.config import settings
+from app.core.database import bloquear_transaccion
 from app.core.time_utils import operation_today
-from app.models.inventario import Producto, TipoMovimiento
+from app.models.inventario import Producto
 from app.models.pedido import Pedido, DetallePedido, EstadoPedido, OrigenPedido
 from app.schemas.pedido import PedidoCreate, PedidoUpdate
-from app.schemas.inventario import MovimientoCreate
 from app.services.auditoria_service import registrar_evento
-from app.services.inventario_service import registrar_empaque_producto, registrar_movimiento
+from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
+from app.services.reintentos_service import ReintentoDistinto, huella_solicitud
 
 
 # Las anulaciones pasan por cancelar_pedido, con autorización y motivo.
@@ -56,7 +58,9 @@ def _capacidad_diaria() -> int:
 
 
 def _generar_folio_pedido(db: Session) -> str:
-    ultimo = db.query(Pedido).order_by(Pedido.id.desc()).with_for_update().first()
+    # Una sola serie para mostrador y WhatsApp, incluso cuando aún no hay pedidos.
+    bloquear_transaccion(db, 674324, 1)
+    ultimo = db.query(Pedido.folio).order_by(Pedido.id.desc()).first()
     numero = (int(ultimo.folio.replace("P-", "")) + 1) if ultimo else 1
     return f"P-{numero:05d}"
 
@@ -97,40 +101,57 @@ def _validar_capacidad_diaria(db: Session, fecha_entrega: date) -> None:
 
 
 def _validar_stock_reservado(db: Session, data: PedidoCreate) -> None:
-    productos: set[int] = set()
-    for detalle in data.detalles:
-        if detalle.producto_id:
-            productos.add(detalle.producto_id)
-
-    for producto_id in productos:
-        producto = (
-            db.query(Producto)
-            .filter(Producto.id == producto_id)
-            .first()
-        )
-        if not producto or not producto.activo:
-            raise ValueError(f"Producto {producto_id} no encontrado o inactivo")
+    productos = {d.producto_id for d in data.detalles if d.producto_id is not None}
+    if productos:
+        activos = db.query(Producto.id).filter(Producto.id.in_(productos), Producto.activo.is_(True))
+        faltantes = productos.difference(pid for pid, in activos)
+        if faltantes:
+            raise ValueError(f"Producto {min(faltantes)} no encontrado o inactivo")
 
 
-def crear_pedido(db: Session, data: PedidoCreate) -> Pedido:
-    if data.idempotency_key:
-        pedido_existente = db.query(Pedido).filter(
-            Pedido.idempotency_key == data.idempotency_key
-        ).first()
-        if pedido_existente:
-            return pedido_existente
+def _mismo_pedido_anterior(pedido: Pedido, data: PedidoCreate) -> bool:
+    def partidas(detalles):
+        return Counter((d.producto_id, d.descripcion, d.cantidad, d.precio_unitario, d.notas) for d in detalles)
 
-    _validar_capacidad_diaria(db, data.fecha_entrega)
-    _validar_stock_reservado(db, data)
+    return (
+        pedido.cliente_nombre == data.cliente_nombre
+        and pedido.cliente_id == data.cliente_id
+        and pedido.cliente_telefono == data.cliente_telefono
+        and pedido.fecha_entrega == data.fecha_entrega
+        and pedido.hora_entrega == data.hora_entrega
+        and pedido.lugar_entrega == data.lugar_entrega
+        and pedido.anticipo == data.anticipo
+        and pedido.notas == data.notas and pedido.notas_internas == data.notas_internas
+        and pedido.origen.value == (data.origen or OrigenPedido.WHATSAPP.value)
+        and partidas(pedido.detalles) == partidas(data.detalles)
+    )
 
+
+def crear_pedido(db: Session, data: PedidoCreate, usuario_id: int | None = None) -> tuple[Pedido, bool]:
+    """El indicador de alta y el pedido provienen de la misma transacción."""
     total = sum(d.precio_unitario * d.cantidad for d in data.detalles)
-
+    huella = huella_solicitud(data, usuario_id=usuario_id)
     for _attempt in range(3):
         folio = _generar_folio_pedido(db)
+        if data.idempotency_key:
+            existente = db.query(Pedido).filter(Pedido.idempotency_key == data.idempotency_key).first()
+            if existente:
+                coincide = existente.request_fingerprint == huella
+                if existente.request_fingerprint is None:
+                    coincide = _mismo_pedido_anterior(existente, data)
+                if not coincide or existente.estado == EstadoPedido.CANCELADO:
+                    raise ReintentoDistinto(
+                        "El intento anterior ya tiene un pedido. Revisa la bandeja antes de continuar. "
+                        "No vuelvas a registrar el pedido."
+                    )
+                return existente, False
+        _validar_capacidad_diaria(db, data.fecha_entrega)
+        _validar_stock_reservado(db, data)
 
         pedido = Pedido(
             folio=folio,
             idempotency_key=data.idempotency_key,
+            request_fingerprint=huella,
             cliente_nombre=data.cliente_nombre,
             cliente_telefono=data.cliente_telefono,
             cliente_id=data.cliente_id,
@@ -161,15 +182,9 @@ def crear_pedido(db: Session, data: PedidoCreate) -> Pedido:
 
             db.commit()
             db.refresh(pedido)
-            return pedido
+            return pedido, True
         except IntegrityError:
             db.rollback()
-            if data.idempotency_key:
-                pedido_existente = db.query(Pedido).filter(
-                    Pedido.idempotency_key == data.idempotency_key
-                ).first()
-                if pedido_existente:
-                    return pedido_existente
 
     raise ValueError("No se pudo generar un folio único, intente de nuevo")
 
@@ -282,42 +297,16 @@ def _descontar_inventario_pedido_entregado(
     usuario_id: int | None = None,
 ) -> None:
     """Descuenta producto y empaque al cerrar el pedido como entregado."""
-    for detalle in pedido.detalles:
-        if not detalle.producto_id:
-            continue
-        producto = (
-            db.query(Producto)
-            .filter(Producto.id == detalle.producto_id)
-            .with_for_update()
-            .first()
-        )
-        if not producto:
-            continue
-        cantidad = Decimal(str(detalle.cantidad or 0))
-        if cantidad <= 0:
-            continue
-        registrar_movimiento(
-            db,
-            MovimientoCreate(
-                tipo=TipoMovimiento.SALIDA_VENTA,
-                producto_id=producto.id,
-                cantidad=cantidad,
-                referencia=f"Pedido {pedido.folio}",
-                notas="Entrega de pedido",
-            ),
-            usuario_id,
-            commit=False,
-            permitir_stock_negativo=True,
-        )
-        registrar_empaque_producto(
-            db,
-            producto,
-            cantidad,
-            referencia=f"Pedido {pedido.folio}",
-            usuario_id=usuario_id,
-            commit=False,
-            permitir_stock_negativo=True,
-        )
+    detalles = [d for d in pedido.detalles if d.producto_id and d.cantidad > 0]
+    if not detalles:
+        return
+    productos = bloquear_productos(db, {d.producto_id for d in detalles})
+    if any(d.producto_id not in productos for d in detalles):
+        raise ValueError("Producto no encontrado")
+    registrar_movimientos_venta(
+        db, salidas=[(productos[d.producto_id], d) for d in detalles],
+        referencia=f"Pedido {pedido.folio}", usuario_id=usuario_id, notas="Entrega de pedido",
+    )
 
 
 def cancelar_pedido(
@@ -329,7 +318,7 @@ def cancelar_pedido(
     motivo_limpio = (motivo or "").strip()
     if len(motivo_limpio) < 5:
         raise ValueError("El motivo de cancelación es obligatorio")
-    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).with_for_update().first()
+    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).populate_existing().with_for_update().first()
     if not pedido:
         raise ValueError("Pedido no encontrado")
     if pedido.estado == EstadoPedido.CANCELADO:
@@ -364,7 +353,7 @@ def marcar_pago_manual(
     usuario_id: int | None = None,
     motivo: str | None = None,
 ) -> Pedido:
-    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).with_for_update().first()
+    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).populate_existing().with_for_update().first()
     if not pedido:
         raise ValueError("Pedido no encontrado")
     if pedido.estado == EstadoPedido.CANCELADO:
@@ -407,10 +396,15 @@ def listar_pedidos(
     ).limit(limit).all()
 
 
+def actividad_pedidos(db: Session):
+    """Solo datos del aviso. Los pedidos nuevos pueden estar en cualquier fecha o página."""
+    return db.query(Pedido.id, Pedido.folio, Pedido.cliente_nombre, Pedido.total).filter(
+        Pedido.estado.in_(_ESTADOS_QUE_RESERVAN),
+    ).order_by(Pedido.id).all()
+
+
 def bandeja_pedidos(db: Session, estado=None, buscar="", pagina=1, limite=25) -> dict:
-    activos = db.query(Pedido).filter(Pedido.estado.notin_([
-        EstadoPedido.ENTREGADO, EstadoPedido.CANCELADO,
-    ]))
+    activos = db.query(Pedido).filter(Pedido.estado.in_(_ESTADOS_QUE_RESERVAN))
     query = db.query(Pedido).filter(Pedido.estado == EstadoPedido(estado)) if estado else activos
     texto = buscar.strip().lower()
     if texto:
@@ -418,18 +412,21 @@ def bandeja_pedidos(db: Session, estado=None, buscar="", pagina=1, limite=25) ->
             func.lower(columna).contains(texto, autoescape=True)
             for columna in (Pedido.folio, Pedido.cliente_nombre, Pedido.cliente_telefono)
         ]))
-    total = query.count()
+    hoy = operation_today()
+    manana = hoy + timedelta(days=1)
+    totales = activos.with_entities(
+        func.count(Pedido.id).label("activos"),
+        func.count(Pedido.id).filter(Pedido.fecha_entrega == hoy).label("hoy"),
+        func.count(Pedido.id).filter(Pedido.fecha_entrega == manana).label("manana"),
+        func.count(Pedido.id).filter(Pedido.fecha_entrega.between(hoy, hoy + timedelta(days=6))).label("semana"),
+    ).one()
+    total = query.count() if estado or texto else totales.activos
     items = query.options(selectinload(Pedido.detalles)).order_by(
         Pedido.fecha_entrega.asc(), Pedido.id.asc(),
     ).offset((pagina - 1) * limite).limit(limite).all()
-    hoy = operation_today()
-    por_dia = {fecha: cantidad for fecha, cantidad in activos.filter(
-        Pedido.fecha_entrega >= hoy, Pedido.fecha_entrega <= hoy + timedelta(days=6),
-    ).with_entities(Pedido.fecha_entrega, func.count(Pedido.id)).group_by(Pedido.fecha_entrega).all()}
     return {"items": items, "total": total, "pagina": pagina, "limite": limite,
-            "activos": total if not estado and not texto else activos.count(),
-            "hoy": por_dia.get(hoy, 0), "manana": por_dia.get(hoy + timedelta(days=1), 0),
-            "semana": sum(por_dia.values())}
+            "activos": totales.activos, "hoy": totales.hoy, "manana": totales.manana,
+            "semana": totales.semana}
 
 
 def calendario_pedidos(db: Session, desde: date, hasta: date) -> list[Pedido]:
@@ -448,7 +445,8 @@ def pedidos_del_dia(db: Session, fecha: date | None = None) -> list[Pedido]:
         db.query(Pedido)
         .filter(Pedido.fecha_entrega == fecha)
         .filter(Pedido.estado != EstadoPedido.CANCELADO)
-        .order_by(Pedido.hora_entrega.asc())
+        .options(selectinload(Pedido.detalles))
+        .order_by(Pedido.hora_entrega.asc(), Pedido.id.asc())
         .all()
     )
 
@@ -464,10 +462,10 @@ def resumen_reservas(db: Session, fecha: date | None = None) -> dict:
     """Resumen de stock/capacidad comprometidos por pedidos activos."""
     dia = fecha or operation_today()
     capacidad = _capacidad_diaria()
-    activos = db.query(Pedido).filter(
+    activos = db.query(func.count(Pedido.id)).filter(
         Pedido.fecha_entrega == dia,
         Pedido.estado.in_(_ESTADOS_QUE_RESERVAN),
-    ).all()
+    ).scalar()
     reservas = (
         db.query(
             DetallePedido.producto_id,
@@ -488,8 +486,8 @@ def resumen_reservas(db: Session, fecha: date | None = None) -> dict:
     return {
         "fecha": dia.isoformat(),
         "capacidad_diaria": capacidad,
-        "pedidos_activos_dia": len(activos),
-        "capacidad_disponible": None if capacidad <= 0 else max(capacidad - len(activos), 0),
+        "pedidos_activos_dia": activos,
+        "capacidad_disponible": None if capacidad <= 0 else max(capacidad - activos, 0),
         "productos": [
             {
                 "producto_id": r.producto_id,

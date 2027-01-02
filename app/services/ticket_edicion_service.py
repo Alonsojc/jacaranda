@@ -4,12 +4,11 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.models.inventario import Producto, TipoMovimiento
+from app.models.inventario import Producto
 from app.models.venta import EstadoVenta, MetodoPago, Venta
-from app.schemas.inventario import MovimientoCreate
 from app.schemas.venta import VentaEdicion, VentaResponse
 from app.services.auditoria_service import registrar_evento
-from app.services.inventario_service import registrar_empaque_producto, registrar_movimiento
+from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
 from app.services.venta_service import (
     CENTAVO, _cortes_cerrados_del_dia, _fecha_hora_operacion, _normalizar_fecha_db,
     _rango_dia_corte, _recalcular_totales, bloquear_venta_y_caja, obtener_venta,
@@ -56,7 +55,9 @@ def _bloqueo_precios(venta: Venta) -> str | None:
 def contexto_edicion(db: Session, venta_id: int) -> dict:
     venta = obtener_venta(db, venta_id)
     bloqueo = _bloqueo_edicion(db, venta)
-    productos = [] if bloqueo else db.query(Producto).filter(Producto.activo.is_(True)).order_by(Producto.nombre).all()
+    productos = [] if bloqueo else db.query(
+        Producto.id, Producto.nombre, Producto.presentacion, Producto.stock_actual, Producto.unidad_medida,
+    ).filter(Producto.activo.is_(True)).order_by(Producto.nombre, Producto.id).all()
     return {
         "venta": VentaResponse.model_validate(venta).model_dump(mode="json"),
         "productos": [{
@@ -96,22 +97,16 @@ def editar_ticket(db: Session, venta_id: int, solicitud: VentaEdicion, usuario_i
             if not cambios:
                 raise ValueError("No hay cambios de producto")
             ids = {pid for d, pid in cambios} | {d.producto_id for d, _ in cambios}
-            productos = {p.id: p for p in db.query(Producto).filter(Producto.id.in_(ids)).order_by(Producto.id)
-                         .populate_existing().with_for_update().all()}
+            productos = bloquear_productos(db, ids)
             for _, pid in cambios:
                 if pid not in productos or not productos[pid].activo:
                     raise ValueError("El producto elegido no existe o esta inactivo")
-            # Return every original item first, so exchanging two lines needs no extra stock.
-            for tipo in (TipoMovimiento.ENTRADA_DEVOLUCION, TipoMovimiento.SALIDA_VENTA):
-                for detalle, pid in cambios:
-                    producto = productos[detalle.producto_id if tipo == TipoMovimiento.ENTRADA_DEVOLUCION else pid]
-                    registrar_movimiento(db, MovimientoCreate(
-                        tipo=tipo, producto_id=producto.id, cantidad=detalle.cantidad,
-                        referencia=f"Correccion {venta.folio}", notas=data.motivo,
-                    ), usuario_id, commit=False, permitir_stock_negativo=tipo == TipoMovimiento.ENTRADA_DEVOLUCION)
-                    registrar_empaque_producto(db, producto, detalle.cantidad, f"Correccion {venta.folio}",
-                                               usuario_id, tipo=tipo, commit=False,
-                                               permitir_stock_negativo=tipo == TipoMovimiento.ENTRADA_DEVOLUCION)
+            registrar_movimientos_venta(
+                db, referencia=f"Correccion {venta.folio}", usuario_id=usuario_id, notas=data.motivo,
+                devoluciones=[(productos[d.producto_id], d) for d, _ in cambios],
+                salidas=[(productos[pid], d) for d, pid in cambios],
+                permitir_stock_negativo=False,
+            )
             for detalle, pid in cambios:
                 producto = productos[pid]
                 detalle.producto_id = pid

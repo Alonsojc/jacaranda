@@ -16,7 +16,7 @@ class DetallePedidoCreate(BaseModel):
 
 
 class PedidoCreate(BaseModel):
-    idempotency_key: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80, pattern=r"\S")
     cliente_nombre: str = Field(min_length=1, max_length=200)
     cliente_telefono: str | None = Field(default=None, max_length=20)
     cliente_id: int | None = None
@@ -99,6 +99,14 @@ class PedidoResponse(BaseModel):
     entregado_en: datetime | None
     creado_en: datetime
     detalles: list[DetallePedidoResponse]
+    model_config = {"from_attributes": True}
+
+
+class AvisoPedido(BaseModel):
+    id: int
+    folio: str
+    cliente_nombre: str
+    total: Decimal
     model_config = {"from_attributes": True}
 
 

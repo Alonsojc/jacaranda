@@ -6,9 +6,9 @@ Consolida alertas de stock, caducidades, pedidos y mermas.
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_
+from sqlalchemy import func, or_
 
-from app.core.time_utils import operation_day_bounds, operation_today
+from app.core.time_utils import operation_datetime, operation_day_bounds, operation_today
 from app.models.inventario import (
     Ingrediente, Producto,
     MovimientoInventario, TipoMovimiento,
@@ -35,52 +35,25 @@ def _alertas_stock_bajo(db: Session) -> list[dict]:
     """Ingredientes y productos con stock por debajo del mínimo."""
     alertas = []
 
-    # Ingredientes con stock bajo
-    ingredientes = db.query(Ingrediente).filter(
-        and_(
-            Ingrediente.stock_actual <= Ingrediente.stock_minimo,
-            Ingrediente.stock_minimo > 0,
-        )
-    ).all()
-    for ing in ingredientes:
-        porcentaje = (
-            float(ing.stock_actual / ing.stock_minimo * 100)
-            if ing.stock_minimo > 0 else 0
-        )
-        alertas.append({
-            "tipo": "ingrediente",
-            "id": ing.id,
-            "nombre": ing.nombre,
-            "stock_actual": float(ing.stock_actual),
-            "stock_minimo": float(ing.stock_minimo),
-            "unidad": ing.unidad_medida.value if ing.unidad_medida else "",
-            "porcentaje": round(porcentaje, 1),
-            "severidad": "critica" if ing.stock_actual <= 0 else "alta",
-        })
-
-    # Productos con stock bajo
-    productos = db.query(Producto).filter(
-        and_(
-            Producto.activo.is_(True),
-            Producto.stock_actual <= Producto.stock_minimo,
-            Producto.stock_minimo > 0,
-        )
-    ).all()
-    for prod in productos:
-        porcentaje = (
-            float(prod.stock_actual / prod.stock_minimo * 100)
-            if prod.stock_minimo > 0 else 0
-        )
-        alertas.append({
-            "tipo": "producto",
-            "id": prod.id,
-            "nombre": prod.nombre,
-            "stock_actual": float(prod.stock_actual),
-            "stock_minimo": float(prod.stock_minimo),
-            "unidad": prod.unidad_medida.value if prod.unidad_medida else "",
-            "porcentaje": round(porcentaje, 1),
-            "severidad": "critica" if prod.stock_actual <= 0 else "alta",
-        })
+    for modelo, tipo in ((Ingrediente, "ingrediente"), (Producto, "producto")):
+        existencias = db.query(
+            modelo.id, modelo.nombre, modelo.stock_actual, modelo.stock_minimo, modelo.unidad_medida,
+        ).filter(
+            modelo.activo.is_(True),
+            modelo.stock_actual <= modelo.stock_minimo,
+            modelo.stock_minimo > 0,
+        ).all()
+        for item in existencias:
+            alertas.append({
+                "tipo": tipo,
+                "id": item.id,
+                "nombre": item.nombre,
+                "stock_actual": float(item.stock_actual),
+                "stock_minimo": float(item.stock_minimo),
+                "unidad": item.unidad_medida.value if item.unidad_medida else "",
+                "porcentaje": round(float(item.stock_actual / item.stock_minimo * 100), 1),
+                "severidad": "critica" if item.stock_actual <= 0 else "alta",
+            })
 
     return sorted(alertas, key=lambda a: a["porcentaje"])
 
@@ -89,10 +62,10 @@ def _alertas_productos_sin_receta(db: Session) -> list[dict]:
     """Productos activos que no pueden producirse/costearse por falta de receta."""
     from app.models.receta import Receta
 
-    recetas_activas = {
-        r.producto_id for r in db.query(Receta.producto_id).filter(Receta.activo.is_(True)).all()
-    }
-    productos = db.query(Producto).filter(Producto.activo.is_(True)).all()
+    productos = db.query(Producto.id, Producto.nombre).filter(
+        Producto.activo.is_(True),
+        ~Producto.receta.has(Receta.activo.is_(True)),
+    ).all()
     return [
         {
             "tipo": "producto_sin_receta",
@@ -102,27 +75,29 @@ def _alertas_productos_sin_receta(db: Session) -> list[dict]:
             "razon": "No tiene receta activa",
         }
         for p in productos
-        if p.id not in recetas_activas
     ]
 
 
 def _alertas_productos_sin_costo(db: Session) -> list[dict]:
     """Productos activos con costo cero, negativo o sin precio."""
-    productos = db.query(Producto).filter(Producto.activo.is_(True)).all()
+    productos = db.query(
+        Producto.id, Producto.nombre, Producto.costo_produccion, Producto.precio_unitario,
+    ).filter(
+        Producto.activo.is_(True),
+        or_(func.coalesce(Producto.costo_produccion, 0) <= 0, func.coalesce(Producto.precio_unitario, 0) <= 0),
+    ).all()
     alertas = []
     for p in productos:
-        costo = Decimal(p.costo_produccion or 0)
-        precio = Decimal(p.precio_unitario or 0)
-        if costo <= 0 or precio <= 0:
-            alertas.append({
-                "tipo": "producto_sin_costo",
-                "id": p.id,
-                "nombre": p.nombre,
-                "precio_unitario": float(precio),
-                "costo_produccion": float(costo),
-                "severidad": "alta" if precio <= 0 else "media",
-                "razon": "Sin precio" if precio <= 0 else "Costo de producción en cero",
-            })
+        precio = p.precio_unitario or 0
+        alertas.append({
+            "tipo": "producto_sin_costo",
+            "id": p.id,
+            "nombre": p.nombre,
+            "precio_unitario": float(precio),
+            "costo_produccion": float(p.costo_produccion or 0),
+            "severidad": "alta" if precio <= 0 else "media",
+            "razon": "Sin precio" if precio <= 0 else "Costo de producción en cero",
+        })
     return alertas
 
 
@@ -130,7 +105,7 @@ def _alertas_recetas_sin_ingredientes(db: Session) -> list[dict]:
     """Recetas activas que no descuentan ingredientes."""
     from app.models.receta import Receta
 
-    recetas = db.query(Receta).filter(
+    recetas = db.query(Receta.id, Receta.producto_id, Receta.nombre).filter(
         Receta.activo.is_(True),
         ~Receta.ingredientes.any(),
     ).all()
@@ -175,7 +150,9 @@ def _alertas_pedidos(db: Session) -> list[dict]:
 
     # Pedidos sin confirmar (recibidos hace > 2 horas)
     hace_2h = datetime.now(timezone.utc) - timedelta(hours=2)
-    pedidos = db.query(Pedido).filter(
+    pedidos = db.query(
+        Pedido.id, Pedido.estado, Pedido.fecha_entrega, Pedido.creado_en, Pedido.cliente_nombre,
+    ).filter(
         Pedido.estado.in_([
             EstadoPedido.RECIBIDO,
             EstadoPedido.CONFIRMADO,
@@ -188,7 +165,7 @@ def _alertas_pedidos(db: Session) -> list[dict]:
         dias_para_entrega = (p.fecha_entrega - hoy).days
         # Determinar severidad
         if p.estado == EstadoPedido.RECIBIDO:
-            if p.creado_en and p.creado_en.replace(tzinfo=timezone.utc) < hace_2h:
+            if p.creado_en and operation_datetime(p.creado_en) < hace_2h:
                 severidad = "alta"
                 razon = "Sin confirmar por más de 2 horas"
             else:
@@ -221,29 +198,17 @@ def _alertas_merma(db: Session) -> dict:
     """Merma del día actual."""
     hoy_inicio, hoy_fin = operation_day_bounds(operation_today())
 
-    mermas = db.query(MovimientoInventario).filter(
-        and_(
-            MovimientoInventario.tipo.in_([
-                TipoMovimiento.SALIDA_MERMA,
-                TipoMovimiento.SALIDA_CADUCIDAD,
-            ]),
-            MovimientoInventario.fecha >= hoy_inicio,
-            MovimientoInventario.fecha <= hoy_fin,
-        )
-    ).all()
-
-    total_unidades = sum(float(m.cantidad) for m in mermas)
-
-    # Comparar con producción del día
-    produccion = db.query(
-        func.sum(MovimientoInventario.cantidad)
-    ).filter(
-        and_(
-            MovimientoInventario.tipo == TipoMovimiento.ENTRADA_PRODUCCION,
-            MovimientoInventario.fecha >= hoy_inicio,
-            MovimientoInventario.fecha <= hoy_fin,
-        )
-    ).scalar() or Decimal("0")
+    es_merma = MovimientoInventario.tipo.in_([
+        TipoMovimiento.SALIDA_MERMA, TipoMovimiento.SALIDA_CADUCIDAD,
+    ])
+    es_produccion = MovimientoInventario.tipo == TipoMovimiento.ENTRADA_PRODUCCION
+    movimientos, unidades, producidas = db.query(
+        func.count(MovimientoInventario.id).filter(es_merma),
+        func.sum(MovimientoInventario.cantidad).filter(es_merma),
+        func.sum(MovimientoInventario.cantidad).filter(es_produccion),
+    ).filter(MovimientoInventario.fecha.between(hoy_inicio, hoy_fin)).one()
+    total_unidades = float(unidades or 0)
+    produccion = producidas or Decimal("0")
 
     porcentaje_merma = (
         round(total_unidades / float(produccion) * 100, 1)
@@ -251,7 +216,7 @@ def _alertas_merma(db: Session) -> dict:
     )
 
     return {
-        "total_movimientos": len(mermas),
+        "total_movimientos": movimientos,
         "total_unidades": round(total_unidades, 2),
         "produccion_dia": float(produccion),
         "porcentaje_merma": porcentaje_merma,

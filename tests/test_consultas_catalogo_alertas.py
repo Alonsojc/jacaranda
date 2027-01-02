@@ -112,3 +112,104 @@ def test_cien_tickets_con_pagos_divididos_cuadran_sin_consultar_pago_por_pago(db
         assert p["total"] == corte[f"total_ventas_{canal}"] == reporte["por_metodo_pago"][canal]["total"]
         assert p["cantidad"] == reporte["por_metodo_pago"][canal]["cantidad"]
     assert len(consultas) <= 2
+
+
+def test_tablero_cuenta_cancelaciones_de_todo_el_dia_local_sin_traer_tickets(db, monkeypatch):
+    from datetime import date
+
+    from app.core.time_utils import operation_day_bounds
+    from app.models.venta import EstadoVenta, Venta
+    from app.services.reportes_service import dashboard_resumen
+
+    dia = date(2026, 12, 24)
+    monkeypatch.setattr("app.services.reportes_service._hoy_operacion", lambda: dia)
+    inicio, fin = operation_day_bounds(dia)
+
+    def vender(folio, fecha, monto, estado=EstadoVenta.COMPLETADA):
+        db.add(Venta(folio=folio, fecha=fecha, usuario_id=1, subtotal=monto, total=monto, estado=estado))
+
+    vender("Anulada", inicio, 13, EstadoVenta.CANCELADA)
+    vender("Ayer", inicio - timedelta(microseconds=1), 20, EstadoVenta.CANCELADA)
+    vender("Manana", fin + timedelta(microseconds=1), 30, EstadoVenta.CANCELADA)
+    vender("Semana", inicio - timedelta(days=6), 112)
+    vender("Fuera", inicio - timedelta(days=7), 5000)
+    for n in range(101):
+        vender(f"Ticket-{n}", fin, 10)
+    db.commit()
+    with consultas_select(db) as consultas:
+        datos = dashboard_resumen(db, incluir_canceladas=True)
+    assert len(consultas) == 1
+    assert datos["canceladas_hoy"] == 1
+    assert datos["ventas_hoy"] == {"total": 1010, "numero_ventas": 101}
+    assert datos["ticket_promedio_7_dias"] == 11
+    assert "canceladas_hoy" not in dashboard_resumen(db)
+
+
+def test_tablero_respeta_permisos_y_modulos_desactivados(client, auth_headers, db, admin_user, monkeypatch):
+    from app.core.config import settings
+
+    def tablero():
+        respuesta = client.get("/api/v1/reportes/dashboard", headers=auth_headers)
+        assert respuesta.status_code == 200
+        return respuesta.json()
+
+    assert tablero()["canceladas_hoy"] == 0
+    for modulo in ("pos", "corte"):
+        admin_user.permisos_modulos = {modulo: "oculto"}
+        db.commit()
+        assert "canceladas_hoy" not in tablero()
+    admin_user.permisos_modulos = {"inv": "oculto", "listas": "oculto"}
+    db.commit()
+    monkeypatch.setattr(settings, "DISABLED_MODULES", "corte")
+    assert "canceladas_hoy" not in tablero()
+    for ruta in ("inventario/existencias", "clientes/selector?uso=pos", "clientes/selector?uso=ped"):
+        assert client.get("/api/v1/" + ruta, headers=auth_headers).status_code == 403
+
+
+def test_existencias_sin_tope_de_pagina_ni_fotos_y_sin_alertas_de_inactivos(db, client, auth_headers):
+    for i in range(205):
+        db.add(Producto(
+            codigo=f"P-{i}", nombre=f"Pan {i:03}", precio_unitario=10,
+            activo=i != 0, imagen="foto", stock_actual=1, stock_minimo=2,
+        ))
+    for i in range(107):
+        db.add(Ingrediente(nombre=f"Insumo {i:03}", unidad_medida=UnidadMedida.KILOGRAMO,
+                           stock_actual=0, stock_minimo=1, activo=i != 0))
+    db.commit()
+    with consultas_select(db) as consultas:
+        datos = client.get("/api/v1/inventario/existencias", headers=auth_headers).json()
+        alertas = alertas_consolidadas(db)
+
+    assert len(datos["productos"]) == 204
+    assert len(datos["ingredientes"]) == 106
+    assert datos["productos"][-1]["nombre"] == "Pan 204"
+    campos = {"id", "nombre", "stock_actual", "stock_minimo", "unidad_medida"}
+    assert all(set(item) == campos for lista in datos.values() for item in lista)
+    assert len(alertas["stock_bajo"]) == 310
+    assert all("productos.imagen" not in sql for sql in consultas)
+    assert len(consultas) <= 11  # usuario, dos de existencias y ocho de alertas
+
+
+def test_selectores_de_clientes_paginan_nombres_repetidos_y_limitan_datos(db, client, auth_headers):
+    from app.models.cliente import Cliente
+    from app.models.cafeteria import CafeteriaCliente
+
+    for i in range(503):
+        db.add(Cliente(nombre="Igual", telefono=f"55{i}", puntos_acumulados=i, activo=i != 0,
+                       notas="privado", rfc="XAXX010101000"))
+    db.add_all([CafeteriaCliente(nombre="B"), CafeteriaCliente(nombre="A")])
+    db.commit()
+
+    def leer(ruta):
+        respuesta = client.get("/api/v1/" + ruta, headers=auth_headers)
+        assert respuesta.status_code == 200
+        return respuesta.json()
+
+    caja = leer("clientes/selector?uso=pos&limit=500") + leer("clientes/selector?uso=pos&limit=500&skip=500")
+    assert [item["puntos_acumulados"] for item in caja] == list(range(1, 503))
+    assert all(set(item) == {"id", "nombre", "puntos_acumulados"} for item in caja)
+    pedido = leer("clientes/selector?uso=ped&limit=1&skip=501")[0]
+    assert pedido == {"id": caja[-1]["id"], "nombre": "Igual", "telefono": "55502"}
+    assert leer("clientes/?limit=1&skip=501")[0]["id"] == caja[-1]["id"]
+    assert leer("cafeteria/clientes?skip=1&limit=1")[0]["nombre"] == "B"
+    assert client.get("/api/v1/clientes/selector?uso=otro", headers=auth_headers).status_code == 422

@@ -45,3 +45,28 @@ def test_ticket_query_count_does_not_grow_with_product_count(db, admin_user, pro
     assert len(ticket["productos"]) == product_count
     assert len(statements) == 1
     assert ticket["productos"][0]["nombre"] == "Test product 0"
+
+
+def test_pdf_largo_conserva_todas_las_partidas_y_junta_los_totales():
+    from pypdf import PdfReader
+    from app.services.pdf_service import generar_ticket_pdf
+
+    buf = generar_ticket_pdf({
+        "folio": "T-MULTI", "estado": "pendiente",
+        "productos": [
+            {"nombre": f"Partida {i:03d} & crema de limón", "cantidad": 1, "precio_unitario": 10, "subtotal": 10}
+            for i in range(75)
+        ],
+        "subtotal": "$750.00", "total": "$750.00", "leyenda_fiscal": "Fin de ticket",
+        "metodo_pago": "Tarjeta <referencia>",
+    })
+    paginas = PdfReader(buf).pages
+    assert 1 < len(paginas) < 8
+    textos = [p.extract_text() for p in paginas]
+    assert all(textos)
+    assert "PAGO PENDIENTE" in textos[0]
+    assert sum(t.count("Partida ") for t in textos) == 75
+    assert "TOTAL: $750.00" in textos[-1]
+    assert "Tarjeta <referencia>" in textos[-1]
+    assert "Fin de ticket" in textos[-1]
+    assert "Descuento" not in "".join(textos)

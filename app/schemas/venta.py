@@ -16,15 +16,17 @@ def _cantidad_entera(v) -> int:
         cantidad = Decimal(str(v))
     except Exception as exc:
         raise ValueError("La cantidad debe ser un entero") from exc
-    if cantidad != cantidad.to_integral_value():
+    if not cantidad.is_finite() or cantidad != cantidad.to_integral_value():
         raise ValueError("La cantidad debe ser un entero")
+    if not 0 < cantidad < 1_000_000:
+        raise ValueError("La cantidad debe estar entre 1 y 999999 piezas")
     return int(cantidad)
 
 
 class DetalleVentaCreate(BaseModel):
     producto_id: int
-    cantidad: int = Field(..., gt=0)
-    descuento: Decimal = Field(default=Decimal("0"), ge=0)
+    cantidad: int = Field(..., gt=0, lt=1_000_000)
+    descuento: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
 
     @field_validator("cantidad", mode="before")
     @classmethod
@@ -36,11 +38,11 @@ class PagoVentaCreate(BaseModel):
     metodo_pago: MetodoPago
     terminal: TerminalPago | None = None
     monto: Decimal = Field(..., gt=0, max_digits=14, decimal_places=2)
-    referencia: str | None = None
+    referencia: str | None = Field(default=None, max_length=100)
 
 
 class VentaCreate(BaseModel):
-    idempotency_key: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80, pattern=r"\S")
     canal: CanalVenta = "mostrador"
     fecha_cobro_local: datetime | None = None
     total_esperado: Decimal | None = Field(default=None, ge=0, decimal_places=2)
@@ -210,15 +212,32 @@ class TicketResponse(BaseModel):
 
 # --- Corte de caja ---
 
+ImporteCaja = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
+
+
+class TotalesTurno(BaseModel):
+    """Importes y conteos visibles al comenzar el arqueo."""
+
+    total_ventas_efectivo: ImporteCaja
+    total_ventas_tarjeta: ImporteCaja
+    total_ventas_transferencia: ImporteCaja
+    total_ventas_clip: ImporteCaja
+    total_ventas_bbva: ImporteCaja
+    total_ventas: ImporteCaja
+    numero_ventas: int = Field(ge=0, strict=True)
+    numero_cancelaciones: int = Field(ge=0, strict=True)
+
+
 class TurnoCorte(BaseModel):
     fecha: date
     numero: int = Field(ge=1)
+    totales: TotalesTurno | None = None
 
 
 class CorteCajaCreate(BaseModel):
     turno_esperado: TurnoCorte | None = None
-    fondo_inicial: Decimal = Field(..., ge=0)
-    efectivo_real: Decimal = Field(..., ge=0)
+    fondo_inicial: ImporteCaja
+    efectivo_real: ImporteCaja
     retiros: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
     fondo_entregado: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     recibido_por: str | None = Field(default=None, max_length=150)
@@ -227,8 +246,8 @@ class CorteCajaCreate(BaseModel):
 
 
 class CorteCajaUpdate(BaseModel):
-    fondo_inicial: Decimal = Field(..., ge=0)
-    efectivo_real: Decimal = Field(..., ge=0)
+    fondo_inicial: ImporteCaja
+    efectivo_real: ImporteCaja
     retiros: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
     fondo_entregado: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     recibido_por: str | None = Field(default=None, max_length=150)
