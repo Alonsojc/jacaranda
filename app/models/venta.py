@@ -58,6 +58,7 @@ class Venta(Base):
     idempotency_key: Mapped[str | None] = mapped_column(
         String(80), unique=True, index=True
     )
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
     canal: Mapped[str] = mapped_column(String(20), default="mostrador", index=True)
 
     # Relaciones
@@ -134,6 +135,9 @@ class DetalleVenta(Base):
     producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
 
     cantidad: Mapped[Decimal] = mapped_column(Numeric(10, 4))
+    # Cantidad total de la partida. Cero indica sin empaque, NULL es una venta anterior.
+    empaque_ingrediente_id: Mapped[int | None] = mapped_column(Integer)
+    empaque_consumido: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
     precio_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     descuento: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2))

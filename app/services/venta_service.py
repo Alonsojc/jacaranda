@@ -5,6 +5,7 @@ Genera tickets conforme a Ley Federal de Protección al Consumidor.
 """
 
 import json
+from collections import defaultdict
 from typing import TypedDict
 from decimal import Decimal
 from datetime import datetime, timezone, date, timedelta
@@ -16,12 +17,12 @@ from app.core.database import bloquear_transaccion
 from app.models.venta import (
     Venta, DetalleVenta, PagoVenta, CorteCaja, MetodoPago, EstadoVenta, TerminalPago
 )
-from app.models.inventario import Producto, TipoMovimiento
+from app.models.inventario import Producto
 from app.models.cliente import Cliente
 from app.schemas.venta import VentaCreate, CorteCajaCreate, CorteCajaUpdate
-from app.schemas.inventario import MovimientoCreate
-from app.services.inventario_service import registrar_empaque_producto, registrar_movimiento
+from app.services.inventario_service import bloquear_productos, registrar_movimientos_venta
 from app.services.auditoria_service import registrar_evento
+from app.services.reintentos_service import ReintentoDistinto, huella_solicitud
 from app.services.resguardo_service import bloquear_resguardo, validar_cambio_retiro
 from app.services.pago_metodos import (
     resumir_pagos,
@@ -91,7 +92,7 @@ def _terminal_por_defecto_pago(metodo: MetodoPago, terminal: TerminalPago | None
 def _generar_folio(db: Session, serie: str = "T") -> str:
     """Genera folio secuencial por serie."""
     ultima_venta = (
-        db.query(Venta)
+        db.query(Venta.folio)
         .filter(Venta.serie == serie)
         .order_by(Venta.id.desc())
         .first()
@@ -197,6 +198,65 @@ def _recalcular_totales(
     return subtotal_total, descuento_total, iva_0_total, iva_16_total, total_impuestos
 
 
+def _mismo_pago_anterior(venta: Venta, data: VentaCreate) -> bool:
+    if venta.forma_pago != data.forma_pago or venta.pago_integrado != data.pago_integrado:
+        return False
+    if not data.pagos:
+        referencia = (data.referencia_pago or "").strip()
+        return (
+            venta.terminal == data.terminal
+            and venta.metodo_pago == normalizar_metodo_terminal(data.metodo_pago, data.terminal)
+            and (data.pago_integrado or venta.monto_recibido == data.monto_recibido)
+            and (data.pago_integrado or [p.referencia for p in venta.pagos] == ([referencia] if referencia else []))
+        )
+
+    # En la base el pago en efectivo ya descuenta el cambio.
+    if venta.monto_recibido != sum(p.monto for p in data.pagos):
+        return False
+    diferencias = defaultdict(Decimal)
+    for p in data.pagos:
+        terminal = _terminal_por_defecto_pago(p.metodo_pago, p.terminal)
+        diferencias[normalizar_metodo_terminal(p.metodo_pago, terminal), terminal, p.referencia] += p.monto
+    for p in venta.pagos:
+        diferencias[p.metodo_pago, p.terminal, p.referencia] -= p.monto
+    return all(
+        monto == 0 or (metodo == MetodoPago.EFECTIVO and monto > 0)
+        for (metodo, _, _), monto in diferencias.items()
+    ) and sum(diferencias.values()) == venta.cambio
+
+
+def _venta_repetida(
+    db: Session, data: VentaCreate, usuario_id: int, huella: str | None,
+) -> Venta | None:
+    if not data.idempotency_key:
+        return None
+    venta_id = db.query(Venta.id).filter(Venta.idempotency_key == data.idempotency_key).scalar()
+    if venta_id is None:
+        return None
+    venta = obtener_venta(db, venta_id)
+    coincide = venta.request_fingerprint == huella
+    if venta.request_fingerprint is None:
+        # Las ventas previas a la migración no guardan el cuerpo de la solicitud.
+        # Comprobar lo que se puede cotejar sin usar los precios del catálogo actual.
+        coincide = (
+            venta.cliente_id == data.cliente_id and venta.canal == data.canal
+            and _mismo_pago_anterior(venta, data)
+            and venta.notas == data.notas
+            # No es posible separar el descuento manual de un canje antiguo con certeza.
+            and not (venta.recompensa_lealtad_canjeada or data.canjear_recompensa_lealtad or data.puntos_canjeados)
+            and (data.total_esperado is None or data.total_esperado == venta.total)
+            and all(d.tasa_iva == data.iva_factura_tasa for d in venta.detalles)
+            and sorted((d.producto_id, d.cantidad, d.descuento) for d in data.detalles)
+            == sorted((d.producto_id, d.cantidad, d.descuento) for d in venta.detalles)
+        )
+    if not coincide or venta.usuario_id != usuario_id or venta.estado == EstadoVenta.CANCELADA:
+        raise ReintentoDistinto(
+            "El intento anterior ya tiene un ticket y no se puede confirmar con estos datos. "
+            "Revisa el historial antes de continuar. No vuelvas a cobrar."
+        )
+    return venta
+
+
 def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     """
     Procesa una venta completa:
@@ -205,14 +265,16 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     3. Descuenta inventario
     4. Genera ticket
     """
-    if data.idempotency_key:
-        venta_existente = db.query(Venta).filter(
-            Venta.idempotency_key == data.idempotency_key
-        ).first()
-        if venta_existente:
-            return venta_existente
-
+    # La segunda caja que reintenta espera el resultado de la primera antes de validar el turno.
     bloquear_dia_caja(db, _hoy_operacion())
+    # La hora del dispositivo puede variar al recuperar una venta de la cola antigua.
+    # En pagos divididos prevalecen las partidas, no la suma aproximada del navegador.
+    omitir = ("fecha_cobro_local", "monto_recibido") if data.pagos else ("fecha_cobro_local",)
+    huella = huella_solicitud(data, omitir=omitir)
+    existente = _venta_repetida(db, data, usuario_id, huella)
+    if existente:
+        return existente
+
     _validar_cobro_local(db, data)
 
     cliente_lealtad = None
@@ -223,7 +285,7 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
         lealtad_config = obtener_configuracion(db)
         cliente_lealtad = db.query(Cliente).filter(
             Cliente.id == data.cliente_id
-        ).with_for_update().first()
+        ).populate_existing().with_for_update().first()
         if not cliente_lealtad:
             raise ValueError("Cliente no encontrado")
         aplicar_expiracion_puntos(db, cliente_lealtad, lealtad_config)
@@ -269,20 +331,17 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
 
     detalles = []
     stock_por_producto: dict[int, dict] = {}
-    productos_por_id: dict[int, Producto] = {}
+    productos_por_id = bloquear_productos(db, {item.producto_id for item in data.detalles})
     tasa_factura_pos = Decimal(str(data.iva_factura_tasa or Decimal("0"))).quantize(
         Decimal("0.01")
     )
 
     for item in data.detalles:
-        producto = db.query(Producto).filter(
-            Producto.id == item.producto_id
-        ).with_for_update().first()
+        producto = productos_por_id.get(item.producto_id)
         if not producto:
             raise ValueError(f"Producto ID {item.producto_id} no encontrado")
         if not producto.activo:
             raise ValueError(f"Producto '{producto.nombre}' no está activo")
-        productos_por_id[producto.id] = producto
         stock_antes = Decimal(str(producto.stock_actual or 0))
         cantidad_solicitada = Decimal(str(item.cantidad))
         stock_info = stock_por_producto.setdefault(
@@ -309,6 +368,8 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
         else:
             precio = producto.precio_unitario
         subtotal_linea = (precio * item.cantidad) - item.descuento
+        if subtotal_linea < 0:
+            raise ValueError(f"El descuento supera el importe de '{producto.nombre}'. Revisa la cantidad")
         tasa_iva = _obtener_tasa_iva_pos(tasa_factura_pos)
         monto_iva = (subtotal_linea * tasa_iva).quantize(Decimal("0.01"))
 
@@ -356,6 +417,8 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     else:
         total_impuestos = iva_16_total
     total = subtotal_total + total_impuestos
+    if total >= LIMITE_IMPORTE or descuento_total >= LIMITE_IMPORTE:
+        raise ValueError("El importe de la venta o el descuento supera el máximo permitido")
     if data.total_esperado is not None and total.quantize(CENTAVO) != data.total_esperado:
         raise VentaRequiereRevision(
             f"El total capturado ({data.total_esperado}) no coincide con el actual ({total}). "
@@ -421,10 +484,10 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
     else:
         validar_metodo_terminal(metodo_principal, data.terminal)
         # Single payment
+        if (data.monto_recibido >= LIMITE_IMPORTE
+                or data.monto_recibido != data.monto_recibido.quantize(CENTAVO)):
+            raise ValueError("Revisa el monto recibido. Usa hasta dos decimales")
         if metodo_principal == MetodoPago.EFECTIVO:
-            if (data.monto_recibido >= LIMITE_IMPORTE
-                    or data.monto_recibido != data.monto_recibido.quantize(CENTAVO)):
-                raise ValueError("Revisa el monto en efectivo. Usa hasta dos decimales")
             if data.monto_recibido < total:
                 raise ValueError(
                     f"Monto recibido ({data.monto_recibido}) menor al total ({total})"
@@ -438,6 +501,7 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
             folio=folio,
             serie="T",
             idempotency_key=data.idempotency_key,
+            request_fingerprint=huella,
             canal=data.canal,
             cliente_id=data.cliente_id,
             usuario_id=usuario_id,
@@ -463,18 +527,16 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
             notas=data.notas,
             fecha_cobro_local=data.fecha_cobro_local,
         )
-        db.add(venta)
         try:
-            db.flush()
+            # Un conflicto de folio no debe soltar los bloqueos de caja, cliente y productos.
+            with db.begin_nested():
+                db.add(venta)
+                db.flush()
             break
         except IntegrityError:
-            db.rollback()
-            if data.idempotency_key:
-                venta_existente = db.query(Venta).filter(
-                    Venta.idempotency_key == data.idempotency_key
-                ).first()
-                if venta_existente:
-                    return venta_existente
+            existente = _venta_repetida(db, data, usuario_id, huella)
+            if existente:
+                return existente
     else:
         raise ValueError("No se pudo generar un folio único, intente de nuevo")
 
@@ -567,32 +629,10 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
                 referencia=referencia_pago,
             ))
 
-    # Descontar inventario
-    for item in data.detalles:
-        producto = productos_por_id.get(item.producto_id)
-        mov = MovimientoCreate(
-            tipo=TipoMovimiento.SALIDA_VENTA,
-            producto_id=item.producto_id,
-            cantidad=Decimal(item.cantidad),
-            referencia=f"Venta {folio}",
-        )
-        registrar_movimiento(
-            db,
-            mov,
-            usuario_id,
-            commit=False,
-            permitir_stock_negativo=True,
-        )
-        if producto:
-            registrar_empaque_producto(
-                db,
-                producto,
-                Decimal(str(item.cantidad)),
-                referencia=f"Venta {folio}",
-                usuario_id=usuario_id,
-                commit=False,
-                permitir_stock_negativo=True,
-            )
+    registrar_movimientos_venta(
+        db, salidas=[(productos_por_id[d.producto_id], d) for d in detalles],
+        referencia=f"Venta {folio}", usuario_id=usuario_id,
+    )
 
     if productos_sin_stock:
         registrar_evento(
@@ -625,9 +665,9 @@ def procesar_venta(db: Session, data: VentaCreate, usuario_id: int) -> Venta:
         from app.services.lealtad_service import acumular_puntos
         acumular_puntos(db, venta.cliente_id, venta.id, total)
 
+    venta_id = venta.id
     db.commit()
-    db.refresh(venta)
-    return venta
+    return obtener_venta(db, venta_id)
 
 
 def finalizar_pago_integrado(
@@ -820,30 +860,14 @@ def cancelar_venta(
 
     venta.estado = EstadoVenta.CANCELADA
 
-    # Devolver inventario
-    for detalle in venta.detalles:
-        producto = detalle.producto
-        mov = MovimientoCreate(
-            tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
-            producto_id=detalle.producto_id,
-            cantidad=detalle.cantidad,
-            referencia=f"Cancelación venta {venta.folio}",
-        )
-        # La devolucion suma piezas aunque persista un faltante previo.
-        registrar_movimiento(
-            db, mov, usuario_id, commit=False, permitir_stock_negativo=True,
-        )
-        if producto:
-            registrar_empaque_producto(
-                db,
-                producto,
-                Decimal(str(detalle.cantidad)),
-                referencia=f"Cancelación venta {venta.folio}",
-                usuario_id=usuario_id,
-                tipo=TipoMovimiento.ENTRADA_DEVOLUCION,
-                commit=False,
-                permitir_stock_negativo=True,
-            )
+    ids = {d.producto_id for d in venta.detalles}
+    productos = bloquear_productos(db, ids)
+    if len(productos) != len(ids):
+        raise ValueError("Producto no encontrado")
+    registrar_movimientos_venta(
+        db, devoluciones=[(productos[d.producto_id], d) for d in venta.detalles],
+        referencia=f"Cancelación venta {venta.folio}", usuario_id=usuario_id,
+    )
 
     if venta.cliente_id:
         from app.models.lealtad import HistorialPuntos
@@ -855,7 +879,7 @@ def cancelar_venta(
 
         cliente = db.query(Cliente).filter(
             Cliente.id == venta.cliente_id
-        ).with_for_update().first()
+        ).populate_existing().with_for_update().first()
         if cliente:
             puntos_antes = cliente.puntos_acumulados
             monto_antes = Decimal(str(cliente.monto_lealtad_acumulado or 0))
@@ -960,7 +984,7 @@ def obtener_venta(db: Session, venta_id: int) -> Venta:
     venta = (
         db.query(Venta)
         .options(
-            joinedload(Venta.detalles).joinedload(DetalleVenta.producto),
+            joinedload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
             joinedload(Venta.pagos),
         )
         .filter(Venta.id == venta_id)
@@ -978,7 +1002,7 @@ def listar_ventas(
     limit: int = 100,
 ):
     query = db.query(Venta).options(
-        joinedload(Venta.detalles).joinedload(DetalleVenta.producto),
+        joinedload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
         joinedload(Venta.pagos),
     )
     if fecha_inicio:
@@ -993,7 +1017,7 @@ def listar_ventas(
                 datetime.combine(fecha_fin, datetime.max.time(), tzinfo=_zona_operacion())
             )
         )
-    return query.order_by(Venta.fecha.desc()).limit(limit).all()
+    return query.order_by(Venta.fecha.desc(), Venta.id.desc()).limit(limit).all()
 
 
 def _consulta_historial(db, fecha_inicio, fecha_fin, metodo=None, buscar=""):
@@ -1022,7 +1046,7 @@ def historial_ventas(db, fecha_inicio, fecha_fin, metodo=None, buscar="", pagina
     ).one()
     total = query.count()
     items = query.options(
-        selectinload(Venta.detalles).joinedload(DetalleVenta.producto),
+        selectinload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
         selectinload(Venta.pagos),
     ).order_by(Venta.fecha.desc(), Venta.id.desc()).offset((pagina - 1) * limite).limit(limite).all()
     return {"items": items, "total": total, "total_cobrado": cobrado,
@@ -1042,7 +1066,7 @@ def exportar_historial_ventas(db, fecha_inicio, fecha_fin, metodo=None, buscar="
                          "Subtotal", "IVA", "Total", "Estado"])
         yield "\ufeff" + buf.getvalue()
         ventas = query.options(
-            selectinload(Venta.detalles).joinedload(DetalleVenta.producto),
+            selectinload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
             selectinload(Venta.pagos),
         ).order_by(Venta.fecha.desc(), Venta.id.desc()).yield_per(200)
         for venta in ventas:
@@ -1078,6 +1102,7 @@ def generar_ticket(db: Session, venta_id: int) -> dict:
             "nombre": prod.nombre if prod else "Producto",
             "cantidad": float(d.cantidad),
             "precio_unitario": float(d.precio_unitario),
+            "descuento": float(d.descuento or 0),
             "subtotal": float(d.subtotal),
             "iva": float(d.monto_iva),
         })
@@ -1119,9 +1144,11 @@ def generar_ticket(db: Session, venta_id: int) -> dict:
         "rfc": settings.RFC,
         "direccion": f"C.P. {settings.DOMICILIO_FISCAL_CP}",
         "folio": venta.folio,
+        "estado": venta.estado.value,
         "fecha": _fecha_hora_operacion(venta.fecha).strftime("%d/%m/%Y %H:%M:%S"),
         "cajero": f"Usuario #{venta.usuario_id}",
         "productos": productos,
+        "subtotal_antes_descuento": f"${venta.subtotal + venta.descuento:,.2f}",
         "subtotal": f"${venta.subtotal:,.2f}",
         "descuento": f"${venta.descuento:,.2f}",
         "iva": f"${venta.total_impuestos:,.2f}",
@@ -1213,7 +1240,7 @@ def _totales_corte(
     limite_inferior = periodo_inicio if corte_anterior else inicio_dia
 
     ventas_query = db.query(Venta).options(
-        joinedload(Venta.detalles).joinedload(DetalleVenta.producto),
+        joinedload(Venta.detalles).joinedload(DetalleVenta.producto).load_only(Producto.nombre),
         joinedload(Venta.pagos),
     ).filter(
         Venta.fecha > limite_inferior if corte_anterior else Venta.fecha >= limite_inferior,
@@ -1368,6 +1395,12 @@ def realizar_corte_caja(db: Session, data: CorteCajaCreate, usuario_id: int) -> 
     turno = data.turno_esperado
     if turno and (turno.fecha != dia or turno.numero != totales["siguiente_turno"]):
         raise TurnoCambiado("El turno cambió. Revisa el historial de cortes antes de contar de nuevo.")
+    if turno and turno.totales is not None:
+        # Una venta o cancelación en otra caja puede cambiar los totales sin
+        # cambiar el número del turno. Comparar bajo el mismo bloqueo del día.
+        actual = resumen_corte_caja(db, dia, totales=totales)
+        if any(actual[k] != v for k, v in turno.totales.model_dump().items()):
+            raise TurnoCambiado("Cambiaron los totales del turno. Revisa las ventas antes de cerrar la caja.")
     if totales["cobros_pendientes"]:
         raise ValueError("Hay cobros CLIP pendientes de resolver. Consulta el intento original antes de cerrar caja")
 

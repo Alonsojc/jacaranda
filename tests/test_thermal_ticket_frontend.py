@@ -106,3 +106,43 @@ def test_cut_print_uses_plain_text_and_marks_unregistered_preview():
     assert "easyposprint://print?text=' + encodeURIComponent(textoCorteParaEasyPos(corte))" in thermal
     assert 'onclick="imprimirCorteActual()"' in HTML
     assert 'onclick="exportarCorte()"' not in HTML
+
+
+def test_ticket_displays_net_and_gross_and_keeps_status_in_each_copy():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Se necesita Node para ejecutar el formato del ticket")
+    script = (
+        _segment("function fmt(n)", "function escHtml")
+        + _segment("function textoTicketTermico", "function agregarFilaImpresion")
+        + _segment("function textoTicketParaEasyPos", "function fallbackCopy")
+        + _segment("function renderTicket(tk)", "var _ventaActualId")
+        + r"""
+const assert=require('node:assert/strict'),campos={};
+const document={getElementById:id=>campos[id]||={style:{},textContent:'',innerHTML:''}};
+function escHtml(v){return String(v).replaceAll('<','&lt;');}
+let copia='';
+const window={open:link=>{copia=new URL(link).searchParams.get('text');}};
+const _ultimoTicket={folio:'Prueba',fecha:'Hoy',cajero:'Prueba',razon_social:'Tienda',direccion:'Local',
+  productos:[{cantidad:2,precio_unitario:22.5,subtotal:38.25,nombre:'Pan <grande>',descuento:6.75}],
+  subtotal_antes_descuento:'$45.00',descuento:'$6.75',subtotal:'$38.25',total:'$41.31',iva:'$3.06',
+  metodo_pago:'Tarjeta <referencia>',monto_recibido:'$50.00',cambio:'$8.69',leyenda_fiscal:'Fin'};
+for (const [estado,aviso] of [['cancelada','VENTA CANCELADA'],['pendiente','PAGO PENDIENTE']]){
+  _ultimoTicket.estado=estado; renderTicket(_ultimoTicket);
+  assert.equal(campos['mt-titulo'].textContent.toUpperCase(),aviso);
+  assert(campos['mt-detalles'].innerHTML.includes('&lt;referencia>'));
+  assert(campos['mt-productos'].innerHTML.includes('Pan &lt;grande>'));
+  compartirWhatsApp();
+  for(const text of [copia,textoTicketParaEasyPos(_ultimoTicket),campos['mt-detalles'].innerHTML]){
+    let previo=-1;
+    for(const importe of ['$45.00','-$6.75','$38.25','$3.06','$41.31']){
+      const indice=text.indexOf(importe,previo+1);assert(indice>previo,text);previo=indice;
+    }
+  }
+  assert(textoTicketParaEasyPos(_ultimoTicket).includes(aviso));
+  assert(copia.includes(aviso));
+}
+"""
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr

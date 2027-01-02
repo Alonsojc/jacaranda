@@ -322,3 +322,93 @@ exportarHistVentasCSV();
 assert.equal(request[0],'/api/v1/punto-de-venta/ventas/historial/csv'+_histVentasConsulta);
 assert.ok(!request[0].includes('pagina='));
 """)
+
+
+def test_el_aviso_de_red_no_tapa_el_resultado_de_una_captura():
+    node(r"""
+const assert=require('node:assert/strict'), TOKEN='prueba';
+let _offline=false,_ventaEnProceso=false,_cafEnProceso=false,_pedidoEnProceso=false,
+    _ultimoAvisoServidor=0, avisos=0, actualizaciones=0;
+function esErrorTemporal(){return true;}
+function actualizarBannerOffline(){actualizaciones++;}
+function toast(){avisos++;}
+""" + function("marcarApiTemporalmenteNoDisponible") + r"""
+for(const estado of [[true,false,false],[false,true,false],[false,false,true]]) {
+  [_ventaEnProceso,_cafEnProceso,_pedidoEnProceso]=estado;
+  marcarApiTemporalmenteNoDisponible({status:502});
+  assert.equal(_offline,true);assert.equal(avisos,0);
+}
+assert.equal(actualizaciones,3);
+_pedidoEnProceso=false;
+marcarApiTemporalmenteNoDisponible({status:502});assert.equal(avisos,1);
+""")
+
+
+def test_dos_capturas_sin_conexion_solo_se_unifican_si_son_la_misma_venta():
+    names = ["ordenarValorHuella", "normalizarIdentidadVentas", "ventaPendienteProtegidaPara",
+             "claveVentaPendienteCompartida", "payloadVentaPendiente", "mismaVentaPendiente",
+             "errorPendientePorRevisar", "agregarVentaPendienteCompartida"]
+    node(r"""
+const assert=require('node:assert/strict'),VENTAS_QUEUE_ROW_VERSION=1;
+let _ventasPendientes=[],almacen=[],revisiones=[],escrituras=0;
+function usuarioIdDesdeTokenVentas(){return '8';}function leerPropietarioColasVentas(){return '8';}
+function conBloqueoColasVentas(fn){return Promise.resolve().then(()=>fn(()=>{}));}
+function exigirSesionColasVigente(){}function leerVentasLegacyRevision(){return revisiones;}
+function leerVentasPendientesLocal(){return structuredClone(almacen);}
+function guardarVentasPendientesLocal(){almacen=structuredClone(_ventasPendientes);escrituras++;return true;}
+""" + "\n".join(function(n) for n in names) + r"""
+(async()=>{
+  const original={idempotency_key:'v1',monto_recibido:20,total_esperado:15,
+    detalles:[{producto_id:1,cantidad:1}],_timestamp:'2026-12-29T11:00:00Z'};
+  const guardar=v=>agregarVentaPendienteCompartida(v,1,'t');
+  assert.equal(await guardar(original),1);
+  assert.equal(await guardar({...original,detalles:[{cantidad:1,producto_id:1}],_timestamp:'otra'}),1);
+  for(const cambios of [{detalles:[{producto_id:2,cantidad:1}]},{monto_recibido:30},{cliente_id:1}]) {
+    await assert.rejects(guardar({...original,...cambios}),{code:'REVISAR_PENDIENTE'});
+  }
+  assert.equal(escrituras,1);assert.equal(almacen[0].detalles[0].producto_id,1);
+  almacen[0]._queue_owner='otra';
+  await assert.rejects(guardar(original),{code:'REVISAR_PENDIENTE'});
+  revisiones=[{venta:original}];almacen=[];
+  await assert.rejects(guardar(original),{code:'REVISAR_PENDIENTE'});
+  assert.equal(escrituras,1);assert.equal(almacen.length,0);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""")
+
+
+def test_un_rechazo_o_un_error_de_pantalla_no_genera_una_venta_pendiente():
+    node(r"""
+const assert=require('node:assert/strict'),fields={},colas=[],avisos=[];
+const document={getElementById:id=>fields[id]||={value:'',style:{}}};
+const window={_permisos:{pos:'editar'}},TOKEN='prueba',_versionSesion=1,_offline=true;
+let _ventaEnProceso=false,_ventaIdempotencyKey=null,_ventaHoraCobro=null,_posCanal='mostrador',
+  _posFacturaIvaActiva=false,_canjearRecompensaLealtad=false,_splitMode=false,cart=[{id:1,q:1,p:25}],pm='ef',
+  error=null,recargas=0,falloPantalla=false;
+function _cartTotal(){return 25;}
+function calcularCobro(){return {recibido:25};}
+function api(){return error?Promise.reject(error):Promise.resolve({id:10,folio:'T-10'});}
+function agregarVentaPendienteCompartida(body){colas.push(body);return Promise.resolve(colas.length);}
+function mostrarTicket(){if(falloPantalla) throw new TypeError('error visual');}
+function cargarClientesPOS(){recargas++;}
+function toast(text){avisos.push(text);}
+function nuevaClaveIdempotencia(){return 'misma-clave';}
+function sesionColasVigente(){return true;}
+function savePosDraft(){}function limpiar(){}function actualizarBannerOffline(){}
+function cargarPOSProductos(){}function cerrarModal(){}function indicarCobroEnProceso(){}
+""" + function("errorCobro") + function("procesarVenta") + r"""
+(async()=>{
+  for(const status of [400,403,409,422,429,500,502,503,504]) {
+    error={status,message:'rechazada'};await procesarVenta();
+    assert.equal(colas.length,0);assert(!fields['mc-error'].hidden);
+  }
+  assert.equal(avisos.length,0,'El aviso temporal taparía el error del formulario');
+  error=null;falloPantalla=true;await procesarVenta();
+  assert.equal(colas.length,0);assert(avisos.at(-1).includes('registrada'));
+  falloPantalla=false;await procesarVenta();assert.equal(recargas,0);
+  fields['pos-cliente'].value='21';await procesarVenta();assert.equal(recargas,1);
+  error={status:0};await procesarVenta();assert.equal(colas.length,1);
+  assert.equal(colas[0].idempotency_key,'misma-clave');assert.equal(colas[0].total_esperado,25);
+  error={status:504,code:'TIMEOUT'};await procesarVenta();assert.equal(colas.length,2);
+  pm='clip';await procesarVenta();assert.equal(colas.length,2);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""")

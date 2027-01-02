@@ -319,3 +319,59 @@ def test_background_polling_never_marks_the_whole_application_offline():
         source = section(start, end)
         assert "!TOKEN || document.hidden" in source
         assert "{silenciosa: true}" in source
+
+
+def test_consulta_anterior_a_una_venta_no_reemplaza_cache_ni_lectura_nueva():
+    node(API_HARNESS + section("function apiCacheInvalidate(prefix)", "function marcarApiDisponible()") + r"""
+let _apiGetCache={}, _dashGetCache={'/reportes/dashboard':'viejo'}, _dashCacheAt=100;
+const reads=[], path='/clientes/selector?uso=pos&limit=500&skip=0';
+function apiGetCacheTtl(){return 100;}
+function apiGetCacheRead(path){return _apiGetCache[path] || null;}
+function apiGetCacheWrite(path,data){_apiGetCache[path]=data;}
+(async()=>{
+  fetchImpl=(url,opts)=>opts.method==='POST'?Promise.resolve(response(201,{id:1})):
+    new Promise(ok=>reads.push(items=>ok(response(200,items))));
+  const primera=api('GET',path);
+  assert.equal(api('GET',path),primera);
+  await api('POST','/punto-de-venta/ventas',{});
+  assert.deepEqual(_dashGetCache,{});assert.equal(_dashCacheAt,0);
+  const segunda=api('GET',path);assert.equal(reads.length,2);
+  reads[0]([{id:1,puntos:0}]);await primera;
+  assert.equal(_apiGetCache[path],undefined);
+  assert.equal(api('GET',path),segunda);assert.equal(reads.length,2);
+  reads[1]([{id:1,puntos:20}]);await segunda;
+  assert.deepEqual(await api('GET',path),[{id:1,puntos:20}]);
+  apiCacheInvalidate('/clientes/');assert.equal(_apiGetCache[path],undefined);
+  const tercera=api('GET',path);
+  apiCacheInvalidate();
+  const cuarta=api('GET',path);
+  reads[3]([{id:1,puntos:40}]);await cuarta;
+  reads[2]([{id:1,puntos:30}]);await tercera;
+  assert.equal((await api('GET',path))[0].puntos,40);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""")
+
+
+def test_listas_sin_truncar_no_mezclan_paginas_ni_sesiones():
+    node(API_HARNESS + r"""
+const lotes=[], path='/clientes/selector?uso=ped';
+const lote=desde=>Array.from({length:500},(_,i)=>({id:desde+i}));
+function apiLecturaRecuperable(path){return new Promise((ok,fail)=>lotes.push({ok,fail,path}));}
+function apiCacheInvalidate(){_apiGetInFlight={};}
+(async()=>{
+  let carga=apiListaCompleta(path);
+  assert.equal(lotes[0].path,path+'&limit=500&skip=0');
+  lotes[0].ok(lote(1));await flush();assert.equal(lotes[1].path,path+'&limit=500&skip=500');
+  lotes[1].ok([{id:501}]);assert.equal((await carga).length,501);
+  carga=apiListaCompleta('/inventario/productos');lotes[2].ok(lote(1));await flush();
+  assert.equal(lotes[3].path,'/inventario/productos?limit=500&skip=500');
+  lotes[3].ok([{id:500}]);await assert.rejects(carga,/lista cambió/);
+  carga=apiListaCompleta(path);lotes[4].ok(lote(1));await flush();
+  lotes[5].fail(new Error('red'));await assert.rejects(carga,/red/);
+  carga=apiListaCompleta(path);lotes[6].ok(lote(1));await flush();
+  _versionSesion++;lotes[7].ok([{id:501}]);await assert.rejects(carga,e=>e.code==='SESSION_CHANGED');
+  carga=apiListaCompleta(path);lotes[8].ok(lote(1));await flush();apiCacheInvalidate();
+  lotes[9].ok([{id:501}]);await flush();assert.equal(lotes[10].path,path+'&limit=500&skip=0');
+  lotes[10].ok([{id:99}]);assert.deepEqual(await carga,[{id:99}]);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""")

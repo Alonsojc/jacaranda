@@ -60,13 +60,42 @@ def test_cart_controls_use_stable_grid_and_discount_is_30_percent():
     assert 'class="cart-amount"' in ren
     assert 'id="md-pct-30" onclick="mdSet(30)"' in HTML
     assert 'id="md-pct-50"' not in HTML
-    node(section("function mdSet(", "function mdAplicar(") + r"""
-const assert=require('node:assert/strict');
-const cart=[{p:50,q:2}], fields={'md-monto':{value:0},'md-preview':{textContent:''}};
-let _descIdx=0;
-const document={getElementById:id=>fields[id]};
-function mdCalc(){}
-mdSet(30);assert.equal(fields['md-monto'].value,30);
+    node(section("function importePartidaCentavos(", "function posDraftOwner(")
+         + section("function centavosCobro(", "function calcularCobro(")
+         + section("var _descIdx =", "function cartRm(")
+         + section("function add(id, n, pr)", "function redondearCentavosMitadPar")
+         + section("function _cartTotal()", "function _cartResumenCotizacion()") + r"""
+const assert=require('node:assert/strict'),fields={},fmt=x=>x.toFixed(2);
+const cart=[{p:50,q:2,id:1,n:'Pan',desc:0}], _posFacturaIvaActiva=false;
+function ivaFacturaPorLinea(){return 0;}
+function descuentoRecompensaCarrito(){return {base:0,iva:0};}
+const document={getElementById:id=>fields[id]||={value:'',textContent:'',focus(){},setAttribute(){},
+  classList:{add(){},toggle(){}}}};
+let aceptar=false;
+function confirmarAccion(){return Promise.resolve(aceptar);}
+function ren(){}function cerrarModal(){}function pulseMobileTicketBar(){}
+(async()=>{
+  cartDesc(0);mdSet(30);assert.equal(fields['md-monto'].value,'30.00');
+  cart[0].p=22.50;mdSet(15);assert.equal(fields['md-monto'].value,'6.75');
+  assert.equal(fields['md-final'].textContent,'$38.25');mdAplicar();
+  assert.equal(_cartTotal(),38.25);cartQty(0,-1);assert.equal(cart[0].desc,3.38);
+  add(1,'Pan',22.50);assert.equal(cart[0].desc,6.75);
+  cartDesc(0);
+  for(const incorrecto of ['-2','0.001','45.01','1e2']){
+    fields['md-monto'].value=incorrecto;mdCalcular(0);mdAplicar();
+    assert(fields['md-aplicar'].disabled);assert.equal(cart[0].desc,6.75);
+  }
+  fields['md-monto'].value='35';mdCalcular(0);mdAplicar();
+  add(2,'Otro',50);
+  await cartQty(0,-1);assert.equal(cart[0].q,2);assert.equal(_cartTotal(),60);
+  aceptar=true;await cartQty(0,-1);assert.equal(_cartTotal(),72.5);assert.equal(cart[0].desc,0);
+  cart[0].p=0.10;cart[0].q=3;cartDesc(0);
+  fields['md-monto'].value='0.30';mdCalcular(0);mdAplicar();assert.equal(cart[0].desc,0.30);
+  assert.equal(_cartTotal(),50);
+  const recuperado={p:40,q:3,desc:10,descPct:15};
+  assert(recuperarDescuentoPartida(recuperado));assert.equal(recuperado.desc,18);
+  const previo={p:22.50,q:1,desc:35};assert(!recuperarDescuentoPartida(previo));assert.equal(previo.desc,0);
+})().catch(e=>{console.error(e);process.exitCode=1;});
 """)
 
 

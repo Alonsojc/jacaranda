@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import NotRequired, TypedDict
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
 from app.core.dependencies import require_admin_or_override, require_permission
@@ -228,8 +228,8 @@ def iniciar_produccion(
 @router.post("/produccion/{id}/completar", response_model=OrdenProduccionResponse)
 def completar_produccion(
     id: int,
-    cantidad_producida: Decimal = Query(...),
-    cantidad_merma: Decimal = Query(default=Decimal("0")),
+    cantidad_producida: Decimal = Query(..., gt=0, max_digits=10, decimal_places=2),
+    cantidad_merma: Decimal = Query(default=Decimal("0"), ge=0, max_digits=10, decimal_places=2),
     db: Session = Depends(get_db),
     _user: Usuario = Depends(require_permission("prod", "editar")),
 ):
@@ -270,7 +270,7 @@ def hornear_masivo(
             cantidades_por_receta.get(item.receta_id, 0) + item.cantidad
         )
 
-    recetas = db.query(Receta).filter(
+    recetas = db.query(Receta).options(selectinload(Receta.ingredientes)).filter(
         Receta.id.in_(list(cantidades_por_receta.keys())),
         Receta.activo.is_(True),
     ).all()
@@ -286,7 +286,9 @@ def hornear_masivo(
         )
 
     producto_ids = {receta.producto_id for receta in recetas if receta.producto_id}
-    productos = db.query(Producto).filter(Producto.id.in_(list(producto_ids))).with_for_update().all()
+    productos = db.query(Producto).filter(Producto.id.in_(producto_ids)).order_by(
+        Producto.id,
+    ).populate_existing().with_for_update().all()
     productos_por_id = {producto.id: producto for producto in productos}
     recetas_sin_producto = [
         receta.nombre for receta in recetas
@@ -332,8 +334,8 @@ def hornear_masivo(
     ingredientes_por_id: dict[int, Ingrediente] = {}
     if requeridos_por_ingrediente:
         ingredientes = db.query(Ingrediente).filter(
-            Ingrediente.id.in_(list(requeridos_por_ingrediente.keys()))
-        ).with_for_update().all()
+            Ingrediente.id.in_(requeridos_por_ingrediente.keys())
+        ).order_by(Ingrediente.id).populate_existing().with_for_update().all()
         ingredientes_por_id = {ingrediente.id: ingrediente for ingrediente in ingredientes}
 
     faltantes = []
@@ -455,10 +457,18 @@ def hornear(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    # Verificar que hay suficientes ingredientes
+    # Bloquear en el mismo orden que el horneado masivo, el mostrador y las devoluciones.
+    producto = db.query(Producto).filter(
+        Producto.id == receta.producto_id,
+    ).populate_existing().with_for_update().first()
+    if not producto:
+        raise HTTPException(status_code=400, detail="Producto de la receta no encontrado")
+    ingredientes = {i.id: i for i in db.query(Ingrediente).filter(
+        Ingrediente.id.in_([ri.ingrediente_id for ri in receta.ingredientes]),
+    ).order_by(Ingrediente.id).populate_existing().with_for_update().all()}
     faltantes = []
     for ri in receta.ingredientes:
-        ingrediente = db.query(Ingrediente).filter(Ingrediente.id == ri.ingrediente_id).first()
+        ingrediente = ingredientes.get(ri.ingrediente_id)
         necesario = ri.cantidad * cantidad
         if not ingrediente:
             faltantes.append({
@@ -478,10 +488,6 @@ def hornear(
             "mensaje": "No hay suficientes ingredientes",
             "faltantes": faltantes,
         })
-
-    producto = db.query(Producto).filter(Producto.id == receta.producto_id).first()
-    if not producto:
-        raise HTTPException(status_code=400, detail="Producto de la receta no encontrado")
 
     # Descontar ingredientes y sumar producto terminado con trazabilidad.
     for ri in receta.ingredientes:

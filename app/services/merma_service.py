@@ -39,41 +39,34 @@ def registrar_merma(db: Session, data: dict) -> dict:
     if isinstance(fecha_merma, str):
         fecha_merma = date.fromisoformat(fecha_merma)
 
-    nombre_item = ""
-    unidad_medida = data.get("unidad_medida", "pz")
+    # Tomar el mismo bloqueo que el resto del inventario antes de comparar existencias.
+    modelo = Producto if producto_id else Ingrediente
+    articulo = db.query(modelo).filter(
+        modelo.id == (producto_id or ingrediente_id),
+    ).populate_existing().with_for_update().first()
+    if not articulo:
+        raise ValueError("Producto no encontrado" if producto_id else "Ingrediente no encontrado")
+    if articulo.stock_actual < cantidad:
+        raise ValueError(
+            f"Stock insuficiente de '{articulo.nombre}': "
+            f"disponible {articulo.stock_actual}, solicitado {cantidad}"
+        )
+    lote_id = data.get("lote_id")
+    if lote_id is not None:
+        lote = db.query(LoteIngrediente).filter(
+            LoteIngrediente.id == lote_id,
+        ).populate_existing().with_for_update().first()
+        if not lote or not ingrediente_id or lote.ingrediente_id != ingrediente_id:
+            raise ValueError("El lote no corresponde al ingrediente de la merma")
+        if lote.cantidad_disponible < cantidad:
+            raise ValueError("La merma supera la cantidad disponible en el lote")
+        lote.cantidad_disponible -= cantidad
 
-    # Reducir stock del producto o ingrediente
-    if producto_id:
-        producto = db.query(Producto).filter(Producto.id == producto_id).first()
-        if not producto:
-            raise ValueError("Producto no encontrado")
-        if producto.stock_actual < cantidad:
-            raise ValueError(
-                f"Stock insuficiente de '{producto.nombre}': "
-                f"disponible {producto.stock_actual}, solicitado {cantidad}"
-            )
-        producto.stock_actual -= cantidad
-        nombre_item = producto.nombre
-        unidad_medida = data.get("unidad_medida") or producto.unidad_medida.value
-        if not costo_unitario:
-            costo_unitario = producto.costo_produccion or Decimal("0")
-
-    if ingrediente_id:
-        ingrediente = db.query(Ingrediente).filter(
-            Ingrediente.id == ingrediente_id
-        ).first()
-        if not ingrediente:
-            raise ValueError("Ingrediente no encontrado")
-        if ingrediente.stock_actual < cantidad:
-            raise ValueError(
-                f"Stock insuficiente de '{ingrediente.nombre}': "
-                f"disponible {ingrediente.stock_actual}, solicitado {cantidad}"
-            )
-        ingrediente.stock_actual -= cantidad
-        nombre_item = ingrediente.nombre
-        unidad_medida = data.get("unidad_medida") or ingrediente.unidad_medida.value
-        if not costo_unitario:
-            costo_unitario = ingrediente.costo_unitario or Decimal("0")
+    articulo.stock_actual -= cantidad
+    nombre_item = articulo.nombre
+    unidad_medida = data.get("unidad_medida") or articulo.unidad_medida.value
+    if not costo_unitario:
+        costo_unitario = (articulo.costo_produccion if producto_id else articulo.costo_unitario) or Decimal("0")
 
     if not costo_total:
         costo_total = cantidad * costo_unitario
@@ -107,7 +100,7 @@ def registrar_merma(db: Session, data: dict) -> dict:
         cantidad=cantidad,
         costo_unitario=costo_unitario,
         lote_id=data.get("lote_id"),
-        referencia=f"Merma ({tipo.value}): {nombre_item}",
+        referencia=f"Merma ({tipo.value}): {nombre_item}"[:200],
         notas=data.get("motivo"),
         usuario_id=data.get("responsable_id"),
         fecha=_normalizar_fecha_db(
@@ -115,15 +108,6 @@ def registrar_merma(db: Session, data: dict) -> dict:
         ),
     )
     db.add(movimiento)
-
-    # Reducir cantidad disponible del lote si aplica
-    lote_id = data.get("lote_id")
-    if lote_id:
-        lote = db.query(LoteIngrediente).filter(
-            LoteIngrediente.id == lote_id
-        ).first()
-        if lote and lote.cantidad_disponible >= cantidad:
-            lote.cantidad_disponible -= cantidad
 
     db.commit()
     db.refresh(registro)

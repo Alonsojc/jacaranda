@@ -69,6 +69,10 @@ def test_resguardo_persists_and_does_not_reduce_cash_count(client, auth_headers,
     ({"fondo_entregado": "-1.00"}, 422),
     ({"recibido_por": "A" * 151}, 422),
     ({"retiros": "3000.001"}, 422),
+    ({"efectivo_real": "5000.001"}, 422),
+    ({"fondo_inicial": "2000.001"}, 422),
+    ({"fondo_inicial": "1000000000000"}, 422),
+    ({"turno_esperado": {"fecha": "2026-10-10", "numero": 1, "totales": {"numero_ventas": 0}}}, 422),
 ])
 def test_invalid_resguardo_does_not_create_cut(client, auth_headers, db, changes, status):
     response = client.post("/api/v1/punto-de-venta/corte-caja", headers=auth_headers,

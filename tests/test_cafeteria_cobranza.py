@@ -18,6 +18,7 @@ from app.models.inventario import Producto
 from app.models.usuario import RolUsuario, Usuario
 from app.models.venta import MetodoPago, TerminalPago
 from app.services import cafeteria_export_service as exports
+from app.services import cafeteria_service
 
 
 @pytest.fixture
@@ -29,6 +30,62 @@ def cartera(db, admin_user):
     db.add_all([a, b, p])
     db.commit()
     return a, b, p, admin_user
+
+
+def test_precio_o_total_cambiado_no_afecta_cliente_saldo_anticipo_ni_inventario(
+    client, auth_headers, db, cartera
+):
+    cliente, _, producto, _ = cartera
+    ruta = "/api/v1/cafeteria/ventas"
+    datos = {
+        "cafeteria_id": cliente.id, "cafeteria_nombre": cliente.nombre, "dias_credito": 20,
+        "idempotency_key": "entrega-revisada", "pago_inicial": "10.50",
+        "detalles": [{"producto_id": producto.id, "cantidad": 2, "precio_esperado": "79.00"}],
+        "total_esperado": "160.00",
+    }
+    dias_antes = cliente.dias_credito
+    for campo in ("precio", "total"):
+        fallo = client.post(ruta, json=datos, headers=auth_headers)
+        assert fallo.status_code == 409, fallo.text
+        assert campo in fallo.json()["detail"]
+        assert db.query(CafeteriaVenta).count() == 0
+        assert db.query(PagoCafeteriaVenta).count() == 0
+        db.refresh(cliente)
+        db.refresh(producto)
+        assert cliente.dias_credito == dias_antes
+        assert producto.stock_actual == 20
+        datos["detalles"][0]["precio_esperado"] = "80.00"
+        datos["total_esperado"] = "158.00"
+    datos["total_esperado"] = "160.00"
+    alta = client.post(ruta, json=datos, headers=auth_headers)
+    assert alta.status_code == 201, alta.text
+    assert alta.json()["saldo_pendiente"] == "149.50"
+    producto.precio_cafeteria = Decimal("81.00")
+    db.commit()
+    repetida = client.post(ruta, json=datos, headers=auth_headers)
+    assert repetida.status_code == 201
+    assert repetida.json()["id"] == alta.json()["id"]
+    assert db.query(PagoCafeteriaVenta).count() == 1
+    db.refresh(producto)
+    assert producto.stock_actual == 18
+
+
+def test_reporte_mensual_no_trunca_la_entrega_1001(db, cartera):
+    cliente, _, _, usuario = cartera
+    fecha = datetime(2026, 11, 2, 14)
+    db.add_all(
+        CafeteriaVenta(
+            folio=f"CAF-{i:08d}", cafeteria_id=cliente.id, cafeteria_nombre=cliente.nombre,
+            usuario_id=usuario.id, fecha=fecha, subtotal=5, total=5, monto_pagado=1,
+            estado=EstadoCuentaCafeteria.CANCELADA if i == 1002 else EstadoCuentaCafeteria.PARCIAL,
+        ) for i in range(1, 1003)
+    )
+    db.commit()
+    reporte = cafeteria_service.reporte_mensual(db, "2026-11")
+    assert len(reporte["entregas"]) == 1001
+    assert reporte["total_llevado"] == 5005
+    assert reporte["total_pagado"] == 1001
+    assert reporte["saldo_pendiente"] == 4004
 
 
 def pedido(db, cartera, *, cliente=None, pagado=0, cancelado=False, legado=False, entrega=True):

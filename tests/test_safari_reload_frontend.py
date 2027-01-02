@@ -178,7 +178,7 @@ const document={querySelector:()=>({id:'ped'}),getElementById:()=>({style:{}})};
 function guardarUsuarioCache(){}function aplicarPermisosModulos(){}function restorePosDraft(){drafts++;}
 function puedeVerModuloUsuario(u,p){return !!u.permisos_modulos[p];}
 function pantallaInicialUsuario(){return 'pos';}function go(tab){tabs.push(tab);}
-function iniciarPollPedidos(){}function deferDashboard(){}function mostrarBotonActualizarApp(){}
+function iniciarPollPedidos(){}function detenerPollPedidos(){}function deferDashboard(){}function mostrarBotonActualizarApp(){}
 function iniciarNotifPeriodicas(){}function solicitarPermisoNotif(){}function registrarFCMPush(){}function initWebSocket(){}
 function recuperarVentasIndexedDB(){return Promise.resolve();}
 function leerPedidosPendientesLocal(){orderChecks.push('read');return savedOrders;}
@@ -212,6 +212,79 @@ function registrarPedidosConocidos(){}function sincronizarPedidosPendientes(){}
 function renderPedidos(){rendered.push(_pedidosCache.map(p=>p.id));}
 function cargarReservasPedidos(){}function renderCalPed(){}function pedidosVisibles(){return _pedidosCache;}
 """ + section("function cargarPedidos(opciones)", "function cargarReservasPedidos()")
+
+
+ACTIVITY = r"""
+const assert=require('node:assert/strict'),fields={},reads=[],notices=[],toasts=[];
+let TOKEN='token',_versionSesion=1,_currentUser={id:1},_ws=null,permitido=true,visible=false;
+let callback=null,_pedidosPendientes=[],sonidos=0,recargas=0;
+const document={hidden:false,getElementById:id=>fields[id]||={style:{},classList:{contains:()=>visible}}};
+function setInterval(fn){callback=fn;return 1;}
+function clearInterval(){callback=null;}
+function puedeVerModuloUsuario(u,modulo){return permitido && modulo==='ped';}
+function playPedidoNotif(){sonidos++;}
+function enviarNotifLocal(titulo,txt,opts){notices.push(opts.tag);}
+function toast(msg){toasts.push(msg);}
+function cargarPedidos(opts){assert.equal(opts.silenciosa,true);recargas++;return Promise.resolve(true);}
+function api(method,path,a,b,c,d,options){
+  assert.equal(path,'/pedidos/actividad');assert.equal(method,'GET');assert.equal(options.silenciosa,true);
+  return new Promise((resolve,reject)=>reads.push({resolve,reject}));
+}
+const previos=Array.from({length:103},(_,i)=>({id:i+1,folio:'P'+i}));
+const next=()=>new Promise(resolve=>setImmediate(resolve));
+""" + section("var _pedidosConocidos =", "function mostrarFiltrosPedidos()") + section(
+    "var _pedActivos =", "function cargarReservasPedidos()"
+) + section("var _pedidoPollInterval =", "function seleccionarRepTab")
+
+
+def test_activity_starts_silently_and_deduplicates_events_across_pages_and_channels():
+    node(ACTIVITY + r"""
+async function run(){
+  const primera=iniciarPollPedidos();iniciarPollPedidos();assert.equal(reads.length,1);
+  reads[0].resolve(previos);await primera;
+  assert.equal(fields['ped-badge'].textContent,'103');
+  assert.equal(fields['ped-badge-movil'].textContent,'103');
+  assert.equal(sonidos,0);
+  const repetida=consultarActividadPedidos(true);reads[1].resolve(previos);await repetida;
+  assert.deepEqual(notices,[]);assert.equal(recargas,0);
+  const nueva={id:104,folio:'P104',cliente_nombre:'Prueba'};
+  const lectura=consultarActividadPedidos(true);
+  recibirAvisoPedido({pedido_id:'104',folio:'P104',cliente:'Prueba'});
+  recibirAvisoPedido(nueva);assert.equal(reads.length,3);
+  reads[2].resolve(previos);await next();assert.equal(reads.length,4);
+  reads[3].resolve([nueva,...previos]);await lectura;
+  assert.deepEqual(notices,['pedido-104']);assert.equal(toasts.length,1);assert.equal(sonidos,1);
+  assert.equal(fields['ped-badge'].textContent,'104');assert.equal(recargas,0);
+  visible=true;_pedidosPendientes=[{}];
+  const otra=consultarActividadPedidos(true);
+  reads[4].resolve([...previos,nueva,{id:105}]);await otra;
+  assert.equal(fields['ped-badge-movil'].textContent,'106');
+  assert.deepEqual(notices,['pedido-104','pedido-105']);assert.equal(recargas,1);
+  const fin=consultarActividadPedidos(true);_pedidosPendientes=[];reads[5].resolve([]);await fin;
+  assert.equal(fields['ped-badge-movil'].style.display,'none');
+  assert.equal(fields['ped-badge'].textContent,'');
+}
+""")
+
+
+def test_activity_guards_retry_after_failure_hidden_tab_permission_and_previous_session():
+    node(ACTIVITY + r"""
+async function run(){
+  document.hidden=true;iniciarPollPedidos();callback();assert.equal(reads.length,0);
+  document.hidden=false;callback();assert.equal(reads.length,1);
+  reads[0].reject({status:503});await next();assert.equal(_pedidoPoll.inicializado,false);
+  let retry=consultarActividadPedidos(true);reads[1].resolve(previos);await retry;
+  assert.deepEqual(notices,[]);
+  const old=consultarActividadPedidos(true);
+  detenerPollPedidos();_versionSesion++;assert.equal(callback,null);
+  const fresh=iniciarPollPedidos();reads[3].resolve([{id:5}]);await fresh;
+  reads[2].resolve([{id:106},{id:7}]);await old;
+  assert.deepEqual(notices,[]);assert.equal(fields['ped-badge'].textContent,'1');
+  permitido=false;recibirAvisoPedido({id:120});consultarActividadPedidos(true);
+  assert.equal(reads.length,4);assert.deepEqual(notices,[]);
+  detenerPollPedidos();assert.equal(fields['ped-badge'].style.display,'none');
+}
+""")
 
 
 def test_orders_error_keeps_existing_data_and_retry_clears_warning_on_success():
@@ -382,6 +455,8 @@ function actualizarPropietarioColasVentas(){}function nuevaClaveIdempotencia(){t
 async function flush(){for(let i=0;i<10;i++)await Promise.resolve();}
 """
     code = section("function leerPedidosPendientesLocal()", "function hayColasVentasConPropietario()")
+    code += section("function ordenarValorHuella(", "function diferenciaFechasVentaLegacy(")
+    code += section("function errorPendientePorRevisar(", "function mismaVentaPendiente(")
     code += section("function guardarPedidosPendientes()", "function pedidosPendientesComoCache()")
     node(harness + code + r"""
 async function run(){
@@ -394,6 +469,9 @@ async function run(){
   stored.set('jacaranda_pedidos_pendientes',JSON.stringify([{id:'existing',payload:{idempotency_key:'existing'}}]));
   await guardarPedidoPendiente({idempotency_key:'mine'},1,'old-token');
   await guardarPedidoPendiente({idempotency_key:'mine'},1,'old-token');
+  await assert.rejects(guardarPedidoPendiente({idempotency_key:'mine',anticipo:10},1,'old-token'),
+    {code:'REVISAR_PENDIENTE'});
+  assert.deepEqual(leerPedidosPendientesLocal()[1].payload,{idempotency_key:'mine'});
   assert.deepEqual(leerPedidosPendientesLocal().map(p=>p.id),['existing','mine']);
 }
 """)
@@ -476,5 +554,40 @@ async function run(){
   _edicionFueraCaja=false;document.hidden=true;actualizarVistaVersionApp();document.hidden=false;
   assert.deepEqual(reloads,[]);actualizarVistaVersionApp();actualizarVistaVersionApp();
   assert.deepEqual(reloads,['jacaranda-v138']);
+}
+""")
+
+
+def test_offline_notice_is_visible_before_selecting_a_product_and_preserves_pending_actions():
+    pos = section('<div class="page" id="pos">', '<!-- CAFETERIA -->')
+    assert pos.index('id="pos-offline-banner"') < pos.index('id="pos-products"') < pos.index('id="pos-ticket-panel"')
+    assert 'id="pos-ticket-aviso"' in pos
+    assert 'id="mc-conexion"' in HTML
+    node(r"""
+const assert=require('node:assert/strict'),fields={},navigator={onLine:false};
+const document={getElementById:id=>fields[id]||={style:{},textContent:'',disabled:false,hidden:true}};
+let _offline=true,_catalogoPOSLocal=true,_ventasPendientes=[],_ventasLegacyRevision=[],acciones=[];
+function revisarSiguienteVentaLegacy(){acciones.push('revisar');}
+function apiCacheInvalidate(path){acciones.push(path);}
+function cargarPOSProductos(){acciones.push('productos');}
+function sincronizarVentas(){acciones.push('sincronizar');}
+""" + section("function actualizarBannerOffline()", "function guardarVentasPendientesLocal()")
+         + section("function accionVentasPendientes()", "function claveVentaPendienteCompartida") + r"""
+async function run(){
+  actualizarBannerOffline();
+  assert.equal(fields['pos-offline-banner'].style.display,'block');
+  assert(fields['pos-pending-info'].hidden);assert(fields['pos-pending-action'].disabled);
+  assert(!fields['mc-conexion'].hidden && !fields['pos-ticket-aviso'].hidden);
+  navigator.onLine=true;_offline=false;actualizarBannerOffline();
+  assert.equal(fields['pos-pending-label'].textContent,'Catálogo guardado');
+  accionVentasPendientes();assert.deepEqual(acciones,['/punto-de-venta/catalogo','productos']);
+  _catalogoPOSLocal=false;actualizarBannerOffline();
+  assert.equal(fields['pos-offline-banner'].style.display,'none');
+  assert(fields['mc-conexion'].hidden && fields['pos-ticket-aviso'].hidden);
+  _ventasPendientes=[{}];actualizarBannerOffline();accionVentasPendientes();
+  assert.equal(acciones[2],'sincronizar');assert.equal(fields['pos-pending-noun'].textContent,'venta pendiente');
+  _ventasLegacyRevision=[{}];actualizarBannerOffline();accionVentasPendientes();
+  assert.equal(acciones[3],'revisar');assert.equal(fields['pos-pending-count'].textContent,2);
+  assert.equal(fields['pos-pending-action'].textContent,'Revisar');
 }
 """)

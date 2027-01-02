@@ -35,7 +35,7 @@ def test_migration_and_concurrent_delivery_without_pos_writes():
 
     try:
         assert not inspect(engine).get_table_names(), "Start with an empty disposable database"
-        migrate("upgrade", "6f4dc29ed853")
+        migrate("upgrade", "e13457a8c962")
         before = set(inspect(engine).get_table_names())
         migrate("upgrade", "468ce4bf713a")
         assert set(inspect(engine).get_table_names()) == before | {"uber_webhook_receipts"}
@@ -50,7 +50,7 @@ def test_migration_and_concurrent_delivery_without_pos_writes():
 
         with ThreadPoolExecutor(max_workers=6) as workers:
             list(workers.map(deliver, range(6)))
-        migrate("downgrade", "6f4dc29ed853")
+        migrate("downgrade", "e13457a8c962")
         migrate("upgrade", "468ce4bf713a")
         with Session(engine) as db:
             receipt = db.query(UberWebhookReceipt).one()

@@ -32,6 +32,8 @@ def registrar_evento(
     ip_address: str | None = None,
     user_agent: str | None = None,
     commit: bool = True,
+    *,
+    diferir_flush: bool = False,
 ) -> LogAuditoria:
     """Crea una entrada en el log de auditoría."""
     if usuario_id is not None and not usuario_nombre:
@@ -71,7 +73,7 @@ def registrar_evento(
     if commit:
         db.commit()
         db.refresh(evento)
-    else:
+    elif not diferir_flush:
         db.flush()
     return evento
 

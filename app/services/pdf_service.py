@@ -11,7 +11,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm, cm
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Flowable,
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Flowable, KeepTogether,
 )
 
 from app.core.config import settings
@@ -60,70 +60,74 @@ def _tabla(data, col_widths=None):
 
 
 def generar_ticket_pdf(ticket_data: dict) -> io.BytesIO:
-    """Genera PDF de ticket de venta."""
+    """Ticket de 80 mm con el precio, descuento e importe neto de cada partida."""
     buf = io.BytesIO()
-    # Ticket width ~80mm
     page_w = 80 * mm
-    page_h = 297 * mm
-    doc = SimpleDocTemplate(buf, pagesize=(page_w, page_h),
-                            leftMargin=5*mm, rightMargin=5*mm,
-                            topMargin=5*mm, bottomMargin=5*mm)
-    styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle("Center", parent=styles["Normal"], alignment=1, fontSize=8))
-    styles.add(ParagraphStyle("Small", parent=styles["Normal"], fontSize=7))
-    styles.add(ParagraphStyle("SmallBold", parent=styles["Normal"], fontSize=7, fontName="Helvetica-Bold"))
-
+    margen = 5 * mm
+    normal = ParagraphStyle("Ticket", fontName="Helvetica", fontSize=8, leading=11)
+    centro = ParagraphStyle("Centro", parent=normal, alignment=1)
+    titulo = ParagraphStyle("Titulo", parent=centro, fontName="Helvetica-Bold", fontSize=10, leading=13)
+    total = ParagraphStyle("Total", parent=titulo, alignment=0, leading=16)
     story: list[Flowable] = []
-    # Header
-    story.append(Paragraph(f"<b>{settings.RAZON_SOCIAL}</b>", ParagraphStyle(
-        "TktTitle", parent=styles["Normal"], alignment=1, fontSize=10, fontName="Helvetica-Bold")))
-    story.append(Paragraph(f"RFC: {settings.RFC}", styles["Center"]))
-    story.append(Paragraph(f"C.P. {settings.DOMICILIO_FISCAL_CP}", styles["Center"]))
-    story.append(Spacer(1, 3*mm))
-    story.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
-    story.append(Spacer(1, 2*mm))
 
-    # Folio y fecha
-    story.append(Paragraph(f"<b>Folio: {ticket_data.get('folio', '')}</b>", styles["SmallBold"]))
-    story.append(Paragraph(f"Fecha: {ticket_data.get('fecha', '')}", styles["Small"]))
-    story.append(Paragraph(f"Cajero: {ticket_data.get('cajero', '')}", styles["Small"]))
-    story.append(Spacer(1, 2*mm))
-    story.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
-    story.append(Spacer(1, 2*mm))
+    def linea(texto, estilo=normal):
+        story.append(Paragraph(escape(str(texto)), estilo))
 
-    # Productos
+    def separador():
+        story.extend([
+            Spacer(1, 2 * mm),
+            HRFlowable(width="100%", thickness=0.5, color=colors.grey, spaceBefore=0, spaceAfter=0),
+            Spacer(1, 2 * mm),
+        ])
+
+    linea(settings.RAZON_SOCIAL, titulo)
+    linea(f"RFC: {settings.RFC}", centro)
+    linea(f"C.P. {settings.DOMICILIO_FISCAL_CP}", centro)
+    aviso = {"cancelada": "VENTA CANCELADA", "pendiente": "PAGO PENDIENTE"}.get(ticket_data.get("estado"))
+    if aviso:
+        linea(aviso, titulo)
+    separador()
+    linea(f"Folio: {ticket_data.get('folio', '')}")
+    linea(f"Fecha: {ticket_data.get('fecha', '')}")
+    linea(f"Cajero: {ticket_data.get('cajero', '')}")
+    separador()
+
     for prod in ticket_data.get("productos", []):
-        nombre = prod.get("nombre", "")
-        cant = prod.get("cantidad", 1)
+        nombre = escape(str(prod.get("nombre", "")))
+        cantidad = f"{prod.get('cantidad', 1):.4f}".rstrip("0").rstrip(".")
         precio = prod.get("precio_unitario", 0)
-        subtotal = prod.get("subtotal", 0)
-        story.append(Paragraph(
-            f"{cant}x {nombre} <br/>"
-            f"  @ ${precio:,.2f}  = ${subtotal:,.2f}",
-            styles["Small"]))
+        descuento = prod.get("descuento", 0)
+        ajuste = f" - ${descuento:,.2f}" if descuento else ""
+        operacion = f"{cantidad} x ${precio:,.2f}{ajuste} = ${prod.get('subtotal', 0):,.2f}"
+        story.append(Paragraph(f"<b>{nombre}</b><br/>{operacion}", normal))
 
-    story.append(Spacer(1, 2*mm))
-    story.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
-    story.append(Spacer(1, 2*mm))
+    inicio_totales = len(story)
+    separador()
+    descuento = ticket_data.get("descuento")
+    if descuento and descuento != "$0.00":
+        if ticket_data.get("subtotal_antes_descuento"):
+            linea(f"Antes del descuento: {ticket_data['subtotal_antes_descuento']}")
+        linea(f"Descuento: -{descuento}")
+    linea(f"Subtotal: {ticket_data.get('subtotal', '$0.00')}")
+    linea(f"IVA: {ticket_data.get('iva', '$0.00')}")
+    linea(f"TOTAL: {ticket_data.get('total', '$0.00')}", total)
+    linea(f"Pago: {ticket_data.get('metodo_pago', '')}")
+    linea(f"Recibido: {ticket_data.get('monto_recibido', '$0.00')}")
+    linea(f"Cambio: {ticket_data.get('cambio', '$0.00')}")
+    separador()
+    linea(ticket_data.get("leyenda_fiscal", ""), centro)
+    if not aviso:
+        linea("¡Gracias por su compra!", centro)
 
-    # Totales
-    story.append(Paragraph(f"Subtotal: {ticket_data.get('subtotal', '$0')}", styles["Small"]))
-    story.append(Paragraph(f"IVA: {ticket_data.get('iva', '$0')}", styles["Small"]))
-    story.append(Paragraph(
-        f"<b>TOTAL: {ticket_data.get('total', '$0')}</b>",
-        ParagraphStyle("TktTotal", parent=styles["Normal"], fontSize=10, fontName="Helvetica-Bold")))
-    story.append(Spacer(1, 1*mm))
-    story.append(Paragraph(f"Pago: {ticket_data.get('metodo_pago', '')}", styles["Small"]))
-    story.append(Paragraph(f"Recibido: {ticket_data.get('monto_recibido', '$0')}", styles["Small"]))
-    story.append(Paragraph(f"Cambio: {ticket_data.get('cambio', '$0')}", styles["Small"]))
-
-    story.append(Spacer(1, 3*mm))
-    story.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
-    story.append(Spacer(1, 2*mm))
-    story.append(Paragraph(ticket_data.get("leyenda_fiscal", ""), styles["Center"]))
-    story.append(Spacer(1, 2*mm))
-    story.append(Paragraph("¡Gracias por su compra!", styles["Center"]))
-
+    # SimpleDocTemplate reserva otros 6 puntos por lado en el marco de texto.
+    marco = 2 * (margen + 6)
+    alto = sum(elemento.wrap(page_w - marco, 297 * mm)[1] for elemento in story)
+    page_h = min(297 * mm, marco + alto + 2 * mm)
+    story[inicio_totales:] = [KeepTogether(story[inicio_totales:])]
+    doc = SimpleDocTemplate(
+        buf, pagesize=(page_w, page_h), leftMargin=margen, rightMargin=margen,
+        topMargin=margen, bottomMargin=margen,
+    )
     doc.build(story)
     buf.seek(0)
     return buf

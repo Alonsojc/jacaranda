@@ -15,14 +15,17 @@ def _cantidad_entera(v) -> int:
         cantidad = Decimal(str(v))
     except Exception as exc:
         raise ValueError("La cantidad debe ser un entero") from exc
-    if cantidad != cantidad.to_integral_value():
+    if not cantidad.is_finite() or cantidad != cantidad.to_integral_value():
         raise ValueError("La cantidad debe ser un entero")
+    if not 0 < cantidad < 1_000_000:
+        raise ValueError("La cantidad debe estar entre 1 y 999999 piezas")
     return int(cantidad)
 
 
 class DetalleCafeteriaCreate(BaseModel):
     producto_id: int = Field(..., gt=0)
-    cantidad: int = Field(..., gt=0)
+    cantidad: int = Field(..., gt=0, lt=1_000_000)
+    precio_esperado: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
 
     @field_validator("cantidad", mode="before")
     @classmethod
@@ -31,7 +34,7 @@ class DetalleCafeteriaCreate(BaseModel):
 
 
 class CafeteriaVentaCreate(BaseModel):
-    idempotency_key: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80, pattern=r"\S")
     cafeteria_id: int | None = Field(default=None, gt=0)
     cafeteria_nombre: str = Field(..., min_length=1, max_length=200)
     contacto_nombre: str | None = Field(default=None, max_length=150)
@@ -40,6 +43,7 @@ class CafeteriaVentaCreate(BaseModel):
     notas: str | None = None
     fecha_entrega: date | None = None
     detalles: list[DetalleCafeteriaCreate] = Field(..., min_length=1)
+    total_esperado: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     pago_inicial: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     fecha_pago_inicial: date | None = None
     metodo_pago: MetodoPago = MetodoPago.TRANSFERENCIA
@@ -62,7 +66,7 @@ class CafeteriaVentaCreate(BaseModel):
 
 
 class PagoCafeteriaCreate(BaseModel):
-    idempotency_key: str | None = Field(default=None, min_length=1, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80, pattern=r"\S")
     monto: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
     fecha_pago: date | None = None
     metodo_pago: MetodoPago = MetodoPago.TRANSFERENCIA
