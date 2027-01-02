@@ -146,10 +146,15 @@ def _call(account, path, scope, *, operation="leer", payload=None, status=200, p
 
 def check_manager(account):
     info = _call(account, f"/v1/eats/stores/{account.store}/pos_data", STORE)
+    # El campo vigente es integration_enabled. Si llegan campos anteriores,
+    # una contradicción siempre detiene la operación.
     if (info.get("store_id") != account.store or info.get("order_manager_client_id") != account.client
-            or info.get("integration_enabled") is not True or info.get("pos_integration_enabled") is not True
-            or info.get("is_order_manager_pending") is True or info.get("require_manual_acceptance") is not False):
+            or info.get("integration_enabled") is not True or info.get("pos_integration_enabled", True) is not True
+            or info.get("is_order_manager_pending", False) is not False
+            or info.get("require_manual_acceptance", False) is not False):
         raise Blocked("Uber no confirmó a Jacaranda POS como responsable de esta tienda. Revisa Uber Eats Orders.")
+    if info.get("order_release_enabled") is not False:
+        raise Blocked("Confirma en Uber Eats Orders cuándo se puede preparar. Caja no admite liberación diferida.")
 
 
 def order(account, order_id: str) -> dict:

@@ -62,6 +62,13 @@ La interfaz carece de controles para cambiar estas opciones.
 4. En `review`, administración puede consultar y relacionar productos localmente cuando exista acceso. Verificar presentación, impuestos, precio, complementos, empaques, horarios y disponibilidad. Las relaciones empiezan vacías. No se sustituye el catálogo completo ni se publica por coincidencia de nombre.
 5. Reservar `operate` para un piloto autorizado. Antes de cada escritura remota, se comprueba que la sucursal reconoce a esta aplicación como responsable habilitada. Verificar la entrega de avisos de pedido y de tienda, las alertas, el iPad en primer plano, la impresora, la respuesta ante fallas y la conciliación del primer pedido con el comercio. Si se pierde la conexión, atender en Orders y validar el último estado antes de continuar.
 
+El piloto admite únicamente sucursales sin liberación diferida. Antes de operar se
+verifica en [los datos de integración](https://developer.uber.com/docs/eats/references/api/v1/get-eats-stores-storeid-posdata)
+la sucursal, `integration_enabled`, el responsable de pedidos y que
+`order_release_enabled` sea falso. Si Uber todavía envía el campo antiguo
+`pos_integration_enabled`, debe ser compatible con el vigente. Ante un responsable
+pendiente, aceptación manual o datos contradictorios, atender en Uber Eats Orders.
+
 La tabla `uber_pos_consent` conserva controles de un solo uso en forma de huellas.
 `uber_pos_mapping` relaciona presentaciones. `uber_pos_commands` registra intentos
 antes de cruzar la red. Una respuesta incierta bloquea nuevos envíos hasta

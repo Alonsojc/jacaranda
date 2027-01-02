@@ -65,7 +65,7 @@ class Provider:
         self.status = {"status": "ONLINE"}
         self.stores = [{"store_id": STORE}]
         self.manager = {"order_manager_client_id": CLIENT, "store_id": STORE, "pos_integration_enabled": True,
-                        "integration_enabled": True, "require_manual_acceptance": False}
+                        "integration_enabled": True, "require_manual_acceptance": False, "order_release_enabled": False}
         self.timeout = False
         self.grants = None
         self.before_send = None
@@ -281,6 +281,29 @@ def test_cambios_despues_de_la_lectura_bloquean_el_envio(pos):
     pos.provider.manager["order_manager_client_id"] = "otra-aplicacion"
     assert c.post(PATH, json=form("aceptar", latest)).status_code == 409
     assert not pos.provider.writes
+
+
+def test_responsable_confirmado_sin_alias_antiguos(pos):
+    del pos.provider.manager["pos_integration_enabled"]
+    del pos.provider.manager["require_manual_acceptance"]
+    c = pos.client
+    assert c.post(PATH, json=form("aceptar", c.get(PATH).json())).json()["estado"] == "confirmada"
+    assert len(pos.provider.writes) == 1
+
+
+@pytest.mark.parametrize("field,value", [
+    ("integration_enabled", False), ("pos_integration_enabled", False), ("require_manual_acceptance", True),
+    ("is_order_manager_pending", True), ("is_order_manager_pending", "false"), ("order_manager_client_id", None),
+    ("order_release_enabled", True), ("order_release_enabled", None),
+])
+def test_no_operar_con_responsable_incierto_o_liberacion_diferida(pos, field, value):
+    if value is None:
+        del pos.provider.manager[field]
+    else:
+        pos.provider.manager[field] = value
+    c = pos.client
+    assert c.post(PATH, json=form("aceptar", c.get(PATH).json())).status_code == 409
+    assert not pos.provider.writes and not pos.db.query(UberCommand).count()
 
 
 @pytest.mark.parametrize("change", ["producto", "empaque", "cantidad", "impuesto"])
