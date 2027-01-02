@@ -36,9 +36,22 @@ def test_migration_and_concurrent_delivery_without_pos_writes():
     try:
         assert not inspect(engine).get_table_names(), "Start with an empty disposable database"
         migrate("upgrade", "e13457a8c962")
+        # The baseline calls create_all() on today's models. Restore the actual
+        # predecessor shape inside this newly created, disposable database.
+        receipts = UberWebhookReceipt.__table__
+        if inspect(engine).has_table(receipts.name):
+            with Session(engine) as db:
+                assert db.query(UberWebhookReceipt).count() == 0
+            receipts.drop(engine)
         before = set(inspect(engine).get_table_names())
+        assert receipts.name not in before
         migrate("upgrade", "468ce4bf713a")
-        assert set(inspect(engine).get_table_names()) == before | {"uber_webhook_receipts"}
+        schema = inspect(engine)
+        assert set(schema.get_table_names()) == before | {receipts.name}
+        assert schema.get_pk_constraint(receipts.name)["constrained_columns"] == ["client_id", "event_id"]
+        assert {c["name"]: c["nullable"] for c in schema.get_columns(receipts.name)} == {
+            column.name: column.nullable for column in receipts.columns
+        }
         gate = Barrier(6)
         event = dict(client_id="synthetic-app", event_id=str(uuid4()), event_type="orders.notification",
                      event_time=int(time.time()), store_id=str(uuid4()), resource_id=str(uuid4()))
