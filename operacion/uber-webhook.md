@@ -25,6 +25,23 @@ cambia su estado, descarga pedidos, acepta ventas ni publica el menú.
    El acuse por sí solo no atiende un pedido. Dejar la tienda sin vincular
    durante la revisión técnica de la aplicación.
 
+## Regreso de la aplicación de producción
+
+En **Setup** de **Jacaranda POS Produccion** usar el dominio HTTPS de producción
+con `/aviso-de-privacidad` en **Privacy Policy URL** y `/uber-eats/oauth/callback`
+en **Redirect URIs**, sin barra final. Después de guardar, recargar y cotejar
+ambas direcciones. Mantener el webhook en su campo independiente.
+
+La página de regreso informa que la vinculación está pendiente. Descarta los
+parámetros mediante un 303 a la misma ruta limpia. No inicia sesión, canjea
+códigos ni conecta tiendas. Probar con `?error=access_denied` debe terminar
+en la página sin parámetros. Nunca usar códigos reales para esta verificación.
+
+Antes de habilitar la vinculación se requiere autorización independiente,
+implementar y validar el estado de un solo uso ligado a la sesión, revisar los
+registros del servidor y del proxy, y probar el canje con credenciales OAuth
+propias. La clave de firma del webhook se reserva para validar los avisos.
+
 ## Verificar y diagnosticar
 
 La firma se valida sobre los bytes exactos del cuerpo con HMAC SHA-256 y
