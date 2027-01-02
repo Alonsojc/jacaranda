@@ -500,8 +500,10 @@ def _validar_caja_ingrediente(
     _validar_empaque(ingrediente, caja_cantidad)
 
 
-def _validar_empaque(ingrediente: Ingrediente | None, caja_cantidad: Decimal | None) -> None:
-    if not ingrediente or not ingrediente.activo:
+def _validar_empaque(
+    ingrediente: Ingrediente | None, caja_cantidad: Decimal | None, *, permitir_inactivo: bool = False,
+) -> None:
+    if not ingrediente or (not ingrediente.activo and not permitir_inactivo):
         raise ValueError("Caja/empaque no encontrado o inactivo")
     if ingrediente.unidad_medida not in (
         UnidadMedida.CAJA,
@@ -844,10 +846,14 @@ PartidaVenta = tuple[Producto, DetalleVenta | DetalleCafeteriaVenta | DetallePed
 def _empaque_partida(
     producto: Producto, detalle: DetalleVenta | DetalleCafeteriaVenta | DetallePedido,
     referencia: str, tipo: TipoMovimiento,
-) -> MovimientoCreate | None:
+) -> tuple[MovimientoCreate, bool] | None:
     # Las partidas anteriores a la migración conservan el criterio que usaban al cancelarse.
-    if (tipo == TipoMovimiento.ENTRADA_DEVOLUCION and not isinstance(detalle, DetallePedido)
-            and detalle.empaque_consumido is not None):
+    historico = (
+        tipo == TipoMovimiento.ENTRADA_DEVOLUCION
+        and not isinstance(detalle, DetallePedido)
+        and detalle.empaque_consumido is not None
+    )
+    if historico:
         caja_id = detalle.empaque_ingrediente_id
         cantidad = detalle.empaque_consumido
     else:
@@ -864,7 +870,7 @@ def _empaque_partida(
     return MovimientoCreate(
         tipo=tipo, ingrediente_id=caja_id, cantidad=cantidad, referencia=referencia,
         notas=f"Empaque para {producto.nombre}",
-    )
+    ), historico
 
 
 def registrar_movimientos_venta(
@@ -880,6 +886,7 @@ def registrar_movimientos_venta(
     """Partidas ya bloqueadas. En un cambio se devuelve todo antes de descontar."""
     pendientes = []
     caja_ids = set()
+    requieren_activo = set()
     for tipo, partidas in (
         (TipoMovimiento.ENTRADA_DEVOLUCION, devoluciones),
         (TipoMovimiento.SALIDA_VENTA, salidas),
@@ -889,9 +896,13 @@ def registrar_movimientos_venta(
                 tipo=tipo, producto_id=producto.id, cantidad=detalle.cantidad,
                 referencia=referencia, notas=notas,
             )
-            empaque = _empaque_partida(producto, detalle, referencia, tipo)
-            if empaque:
+            empaque = None
+            datos_empaque = _empaque_partida(producto, detalle, referencia, tipo)
+            if datos_empaque:
+                empaque, historico = datos_empaque
                 caja_ids.add(empaque.ingrediente_id)
+                if not historico:
+                    requieren_activo.add(empaque.ingrediente_id)
             pendientes.append((producto, movimiento, empaque))
 
     cajas = {}
@@ -900,7 +911,8 @@ def registrar_movimientos_venta(
             Ingrediente.id,
         ).populate_existing().with_for_update().all()}
         for caja_id in caja_ids:
-            _validar_empaque(cajas.get(caja_id), None)
+            # Una salida exige un empaque activo incluso si la misma corrección lo devuelve.
+            _validar_empaque(cajas.get(caja_id), None, permitir_inactivo=caja_id not in requieren_activo)
 
     movimientos = []
     for producto, movimiento, empaque in pendientes:

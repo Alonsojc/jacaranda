@@ -139,13 +139,18 @@ def test_error_de_auditoria_revierte_productos_empaques_y_ticket(db, admin_user,
 
 
 @pytest.mark.parametrize("cafeteria", [False, True])
-@pytest.mark.parametrize("usaba_empaque", [False, True])
-def test_devolucion_conserva_el_empaque_del_dia_de_la_venta(db, admin_user, cafeteria, usaba_empaque):
+@pytest.mark.parametrize("usaba_empaque,existencia", [
+    (False, 200), (True, 200), (True, Decimal("1.5")),
+])
+def test_devolucion_conserva_el_empaque_del_dia_de_la_venta(db, admin_user, cafeteria, usaba_empaque, existencia):
+    from app.api.routes.inventario import desactivar_ingrediente
     from app.models.cafeteria import CafeteriaCliente
     from app.schemas.cafeteria import CafeteriaVentaCreate
     from app.services import cafeteria_service
 
     caja_id, ids = catalogo(db, 1)
+    original = db.get(Ingrediente, caja_id)
+    original.stock_actual = existencia
     producto = db.get(Producto, ids[0])
     if not usaba_empaque:
         producto.caja_ingrediente_id = None
@@ -163,16 +168,51 @@ def test_devolucion_conserva_el_empaque_del_dia_de_la_venta(db, admin_user, cafe
     else:
         servicio = venta_service
         venta = servicio.procesar_venta(db, VentaCreate(monto_recibido=100, detalles=detalles), admin_user.id)
-    assert db.get(Ingrediente, caja_id).stock_actual == (Decimal("198.5") if usaba_empaque else 200)
+    assert original.stock_actual == existencia - (Decimal("1.5") if usaba_empaque else 0)
     producto.caja_ingrediente_id = nueva.id
     producto.caja_cantidad = 2
     db.commit()
+    agotada = original.stock_actual == 0
+    if agotada:
+        desactivar_ingrediente(caja_id, db, admin_user)
+        assert not original.activo
 
     servicio.cancelar_venta(db, venta.id, admin_user.id, "Cambio del cliente")
     assert producto.stock_actual == 10
-    assert db.get(Ingrediente, caja_id).stock_actual == 200
+    assert original.stock_actual == existencia
+    assert original.activo == (not agotada)
     assert nueva.stock_actual == 80
     assert db.query(MovimientoInventario).count() == (4 if usaba_empaque else 2)
+    if agotada:
+        movimiento = db.query(MovimientoInventario).filter_by(ingrediente_id=caja_id).order_by(
+            MovimientoInventario.id.desc(),
+        ).first()
+        assert movimiento.tipo.value == "entrada_devolucion"
+        assert movimiento.cantidad == existencia
+        assert db.query(LogAuditoria).filter_by(
+            entidad="movimiento_inventario", entidad_id=movimiento.id,
+        ).count() == 1
+
+
+@pytest.mark.parametrize("historico", [False, True])
+def test_no_devolver_a_empaque_inactivo_sin_registro_o_a_uno_inexistente(db, admin_user, historico):
+    caja_id, ids = catalogo(db, 1)
+    venta = venta_service.procesar_venta(db, VentaCreate(
+        monto_recibido=100, detalles=[{"producto_id": ids[0], "cantidad": 2}],
+    ), admin_user.id)
+    if historico:
+        venta.detalles[0].empaque_ingrediente_id = caja_id + 1
+    else:
+        venta.detalles[0].empaque_consumido = None
+        venta.detalles[0].empaque_ingrediente_id = None
+        db.get(Ingrediente, caja_id).activo = False
+    db.commit()
+    with pytest.raises(ValueError, match="no encontrado o inactivo"):
+        venta_service.cancelar_venta(db, venta.id, admin_user.id, "Cambio de pedido")
+    db.rollback()
+    assert db.get(Producto, ids[0]).stock_actual == 8
+    assert db.get(Ingrediente, caja_id).stock_actual == 199
+    assert db.query(MovimientoInventario).count() == 2
 
 
 @pytest.mark.parametrize("cantidad", ["Infinity", "NaN", "1000000", "1e16", "-1", "1.25"])
