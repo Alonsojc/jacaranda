@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from app.core.config import settings
 from app.core.database import engine, Base, SessionLocal
@@ -276,22 +276,44 @@ def root():
     }
 
 
+_PUBLIC_DIR = Path(__file__).resolve().parent / "app" / "public"
+_PUBLIC_HTML_HEADERS = {
+    "Content-Language": "es-MX",
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
 @app.api_route("/aviso-de-privacidad", methods=["GET", "HEAD"], include_in_schema=False)
 async def aviso_de_privacidad():
     return FileResponse(
-        Path(__file__).resolve().parent / "app" / "public" / "aviso-de-privacidad.html",
+        _PUBLIC_DIR / "aviso-de-privacidad.html",
         media_type="text/html",
-        headers={
-            "Content-Language": "es-MX",
-            "Cache-Control": "no-cache",
-            "Content-Security-Policy": (
-                "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
-                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-            ),
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers={**_PUBLIC_HTML_HEADERS, "Cache-Control": "no-cache"},
     )
+
+
+_UBER_CALLBACK = "/uber-eats/oauth/callback"
+
+
+@app.api_route(_UBER_CALLBACK, methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route(_UBER_CALLBACK + "/", methods=["GET", "HEAD"], include_in_schema=False)
+async def uber_regreso(request: Request):
+    """Sin vinculación habilitada, descartamos toda respuesta de autorización."""
+    headers = {
+        **_PUBLIC_HTML_HEADERS,
+        "Cache-Control": "no-store",
+        "Pragma": "no-cache",
+        "X-Robots-Tag": "noindex, nofollow",
+    }
+    # También cubrimos la barra final para evitar que el 307 automático copie la consulta.
+    if request.scope["query_string"] or request.url.path.endswith("/"):
+        return RedirectResponse(_UBER_CALLBACK, status_code=303, headers=headers)
+    return FileResponse(_PUBLIC_DIR / "uber-regreso.html", media_type="text/html", headers=headers)
 
 
 @app.get("/health", tags=["Root"])
