@@ -135,6 +135,10 @@ class Settings(BaseSettings):
     UBER_EATS_SANDBOX_CLIENT_SECRET: SecretStr = SecretStr("")
     UBER_EATS_SANDBOX_STORE_ID: str = ""
 
+    # Recepción pasiva en producción. Sin credenciales para operar tiendas.
+    UBER_EATS_PRODUCTION_CLIENT_ID: str = ""
+    UBER_EATS_PRODUCTION_WEBHOOK_SECRET: SecretStr = SecretStr("")
+
     # CrossChex: disabled until the dedicated account and device are verified.
     CROSSCHEX_ENABLED: bool = False
     CROSSCHEX_REGION: str = "us"
