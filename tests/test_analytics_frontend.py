@@ -256,7 +256,7 @@ function cargarListaClientes(){}
 def test_dashboard_requests_only_visible_data_and_never_fetches_unused_recipes():
     node(HARNESS + section("function cargarDashboard()", "// ─── Sparklines") + r"""
 const fetched=[];
-const _userRole='cajero', _dashCacheAt=Date.now();
+const _userRole='cajero', _dashCacheAt=Date.now(), _sparkCharts={};
 let _dashAlertas='';
 function deferDashboard(fn){fn();}
 function actualizarFechaDashboard(){}
@@ -274,8 +274,78 @@ assert(!fetched.some(p=>/^\/(inventario|recetas|pedidos|punto-de-venta)\//.test(
 assert(field('d-equipo').hidden);
 window._permisos={inv:'ver',pos:'editar',corte:'ver',ped:'ver'};
 cargarDashboard();
-assert.equal(fetched.filter(p=>p==='/inventario/productos').length,1);
-assert.equal(fetched.filter(p=>p==='/inventario/ingredientes').length,1);
+assert.equal(fetched.filter(p=>p==='/inventario/existencias').length,1);
+assert(!fetched.some(p=>/^\/(inventario\/(productos|ingredientes)|punto-de-venta\/ventas)/.test(p)));
 assert(fetched.includes('/pedidos/hoy'));
 assert(!fetched.includes('/recetas/'));
+""")
+
+
+def test_dashboard_summary_handles_newer_loads_empty_results_and_independent_failures():
+    node(HARNESS + DASH_HARNESS
+         + section("function cargarDashboard()", "// ─── Sparklines")
+         + section("var _dashAlertas =", "function cargarComparativoSemanal()") + r"""
+const _userRole='cajero', _dashCacheAt=Date.now(), _sparkCharts={};
+function deferDashboard(fn){fn();}
+function actualizarFechaDashboard(){}
+function fechaHoyISO(){return '2026-10-08';}
+function cargarSparklines(){}
+function cargarComparativoSemanal(){}
+function cargarDashAvanzado(){}
+for(const id of ['d-ped-hoy','d-inv']) field(id).closest=()=>field(id+'-card');
+function load(){
+  const start=calls.length;
+  cargarDashboard();
+  return name=>calls.slice(start).find(c=>c.path.split('?')[0]===name);
+}
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const resumen={ventas_hoy:{total:200,numero_ventas:10},ticket_promedio_7_dias:12,canceladas_hoy:3};
+(async()=>{
+  window._permisos={inv:'ver',pos:'ver',corte:'ver',ped:'ver'};
+  const anterior=load(), actual=load();
+  actual('/reportes/dashboard').resolve(resumen);
+  actual('/reportes/alertas-caducidad').resolve([{ingrediente:'Harina',numero_lote:8}]);
+  actual('/reportes/alertas').resolve({});
+  actual('/inventario/existencias').resolve({productos:[{nombre:'Pan <1>',stock_actual:0}],ingredientes:[]});
+  actual('/pedidos/hoy').resolve([{cliente_nombre:'<nombre>',folio:'F1',estado:'listo'}]);
+  await tick();
+  anterior('/reportes/dashboard').resolve({ventas_hoy:{total:1111,numero_ventas:1}});
+  anterior('/inventario/existencias').reject(new Error());
+  await tick();
+  assert.equal(field('d-ventas').textContent,'$200.00');
+  assert.equal(field('d-ticket-prom').textContent,'$12.00');
+  assert(field('d-alertas').innerHTML.includes('Ventas canceladas hoy: 3'));
+  assert(field('d-alertas').innerHTML.includes('Pan &lt;1&gt;'));
+  assert(field('d-ped-hoy').innerHTML.includes('&lt;nombre&gt;'));
+  assert.equal(field('d-caducidad-section').style.display,'');
+  const vacio=load();
+  vacio('/reportes/dashboard').resolve({...resumen,canceladas_hoy:0});
+  vacio('/reportes/alertas-caducidad').resolve([]);
+  vacio('/reportes/alertas').resolve({});
+  vacio('/inventario/existencias').resolve({productos:[],ingredientes:[]});
+  vacio('/pedidos/hoy').resolve([]);
+  await tick();
+  assert(field('d-ped-hoy').innerHTML.includes('Sin pedidos para hoy'));
+  assert(field('d-inv').innerHTML.includes('Sin productos activos'));
+  assert(field('d-alertas').innerHTML.includes('Todo en orden'));
+  assert.equal(field('d-caducidad-section').style.display,'none');
+  window._permisos={pos:'editar'};
+  const limitado=load();
+  limitado('/reportes/dashboard').resolve(resumen);
+  limitado('/reportes/alertas').resolve({});
+  await tick();
+  assert(!field('d-alertas').innerHTML.includes('canceladas'));
+  assert(field('d-inv-card').hidden && field('d-ped-hoy-card').hidden);
+  const fallo=load();
+  fallo('/reportes/dashboard').reject(new Error());
+  fallo('/reportes/productos-mas-vendidos').reject(new Error());
+  await tick();
+  assert.equal(field('d-ventas').textContent,'—');
+  assert(field('d-alertas').innerHTML.includes('Reintentar'));
+  assert(field('d-top-prod').innerHTML.includes('Reintentar'));
+  _versionSesion++;
+  fallo('/reportes/alertas').resolve({merma_hoy:{porcentaje_merma:88}});
+  await tick();
+  assert(!field('d-alertas').innerHTML.includes('88%'));
+})();
 """)

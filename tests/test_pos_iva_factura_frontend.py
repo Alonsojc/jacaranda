@@ -13,7 +13,7 @@ def test_pos_ticket_iva_is_optional_by_default():
     assert "id=\"tiva-label\">IVA</span>" in HTML
     assert "id=\"pos-iva-factura-btn\"" in HTML
     assert "Agregar 8% IVA para factura" in HTML
-    assert "Sin IVA por default" in HTML
+    assert "Sin IVA por defecto" in HTML
 
 
 def test_pos_checkout_modal_exposes_invoice_iva_toggle():
